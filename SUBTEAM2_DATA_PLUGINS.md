@@ -1647,6 +1647,7 @@ This diagram is the proposed Single Responsibility split for `FitsReader`. The m
 
 This draft is now broad enough to support the Sub-team 2 design document. The remaining work is refinement rather than new architectural discovery:
 
+- Review the executable prototype in `refactoring-examples/subteam2`, which implements a small ABI harness, FITS-lite data-format plug-in, and statistics operation plug-in.
 - Validate the proposed ABI names and lifecycle rules with Sub-team 1.
 - Validate `idv_buffer_info`, scalar types, axis ordering, and downsampling outputs with Sub-team 3.
 - Replace placeholder C types such as `idv_header_block`, `idv_table_schema`, `idv_error_info`, `idv_coordinate_context`, and `idv_zscale_result` with final shared definitions from the team ABI.
