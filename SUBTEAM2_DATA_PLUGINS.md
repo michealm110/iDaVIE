@@ -978,14 +978,14 @@ A typical subcube load should flow through these components:
 
 ```text
 Kernel
-  -> idv_data_format_api_v1.open_dataset(path, options)
+  -> idv_fits_io_v1_t.open_file(path, options)
     -> fits_plugin
       -> fits_session opens the file with CFITSIO
       -> fits_hdu_index selects and describes the requested HDU
       -> fits_header_reader exposes metadata for WCS and UI consumers
 
 Kernel
-  -> idv_data_format_api_v1.read_region(dataset, request)
+  -> idv_fits_io_v1_t.read_region_typed(file, request)
     -> fits_plugin validates the request
       -> fits_hdu_index confirms the selected part is an image HDU
       -> fits_image_reader translates 0-based ABI coordinates to FITS/CFITSIO coordinates
@@ -1003,7 +1003,7 @@ The kernel, Unity client, WCS plug-in, and data-operation plug-ins should not in
 
 ### Component Responsibilities
 
-`fits_plugin` owns the ABI surface. It exports the general plug-in entry points, reports descriptor/capability metadata, returns the `idv_data_format_api_v1` function table, and routes calls to the internal modules.
+`fits_plugin` owns the ABI surface. It exports `idv_plugin_entry`, reports manifest/capability metadata, returns the `idv_fits_io_v1_t` function table through the Team 1 v2 manifest, and routes calls to the internal modules.
 
 `fits_session` owns file lifetime. It wraps the native `fitsfile*` pointer, enforces read-only/read-write mode, closes files reliably, and prevents callers from using a closed session.
 
@@ -1035,6 +1035,12 @@ The assignment calls for an Adapter around legacy CFITSIO/AstLib bindings. For F
 
 This is still a CFITSIO-backed FITS implementation. The maintainability improvement is that CFITSIO becomes a private implementation detail of the FITS plug-in rather than a dependency implied by Unity-facing static methods.
 
+The executable prototype now includes a first-pass version of this boundary under `refactoring-examples/subteam2`:
+
+- `src/fits_cfitsio_plugin.cpp` owns the Team 1 v2 `idv_plugin_entry` manifest and `IDV_CAPABILITY_FITS_IO` vtable.
+- `src/cfitsio_adapter.h` and `src/cfitsio_adapter.cpp` hide `fitsfile*`, CFITSIO status codes, one-based CFITSIO coordinates, and `fits_hdr2str` memory rules behind a small C++ adapter.
+- The default test still uses `fits_lite_plugin.cpp` because this environment does not have CFITSIO installed. When CFITSIO is available, `make -C refactoring-examples/subteam2 test-cfitsio` runs the same ABI harness against the CFITSIO-backed plug-in.
+
 ### Target Benefits
 
 This split improves maintainability in several ways:
@@ -1047,7 +1053,7 @@ This split improves maintainability in several ways:
 
 ### FITS Plug-in Responsibilities
 
-Through the generic data-format API, the FITS plug-in should own:
+Through Team 1's `IDV_CAPABILITY_FITS_IO` API, the FITS plug-in should own:
 
 - FITS file open/close lifecycle.
 - HDU enumeration and selection.
