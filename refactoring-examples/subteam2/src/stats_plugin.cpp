@@ -6,15 +6,14 @@
 #include <new>
 
 struct idv_plugin_t {
-    const idv_kernel_services* services;
+    const idv_host_services_t* services;
 };
 
 namespace {
 
-const idv_capability_id kCapabilities[] = {IDV_CAPABILITY_OPERATION_STATISTICS};
 const char* kLastError = "";
 
-double value_at(const idv_array_view* input, uint64_t index)
+double value_at(const idv_array_view_t* input, int64_t index)
 {
     switch (input->scalar_type) {
     case IDV_SCALAR_FLOAT32:
@@ -34,36 +33,36 @@ double value_at(const idv_array_view* input, uint64_t index)
     }
 }
 
-uint64_t element_count(const idv_array_view* input)
+int64_t element_count(const idv_array_view_t* input)
 {
-    uint64_t count = 1;
+    int64_t count = 1;
     for (uint32_t i = 0; i < input->axis_count; ++i) {
         count *= input->axis_lengths[i];
     }
     return count;
 }
 
-idv_status compute_basic_stats(const idv_array_view* input, idv_basic_stats* out_stats)
+idv_status_t IDV_CALL compute_basic_stats(idv_plugin_handle_t, const idv_array_view_t* input, idv_basic_stats_t* out_stats)
 {
     if (!input || !input->data || !out_stats || input->axis_count == 0 || input->axis_count > 8) {
         kLastError = "Invalid statistics input";
-        return IDV_ERR_INVALID_ARGUMENT;
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
 
-    const uint64_t count = element_count(input);
+    const int64_t count = element_count(input);
     if (count == 0) {
         kLastError = "Statistics input is empty";
-        return IDV_ERR_INVALID_ARGUMENT;
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
 
     double min_value = std::numeric_limits<double>::infinity();
     double max_value = -std::numeric_limits<double>::infinity();
     double sum = 0.0;
     double sum_sq = 0.0;
-    uint64_t finite_count = 0;
-    uint64_t nan_count = 0;
+    int64_t finite_count = 0;
+    int64_t nan_count = 0;
 
-    for (uint64_t i = 0; i < count; ++i) {
+    for (int64_t i = 0; i < count; ++i) {
         const double value = value_at(input, i);
         if (!std::isfinite(value)) {
             ++nan_count;
@@ -78,7 +77,7 @@ idv_status compute_basic_stats(const idv_array_view* input, idv_basic_stats* out
 
     if (finite_count == 0) {
         kLastError = "Statistics input has no finite values";
-        return IDV_ERR_FORMAT;
+        return IDV_STATUS_FORMAT_ERROR;
     }
 
     const double mean = sum / static_cast<double>(finite_count);
@@ -93,73 +92,77 @@ idv_status compute_basic_stats(const idv_array_view* input, idv_basic_stats* out
     out_stats->finite_count = finite_count;
     out_stats->nan_count = nan_count;
     kLastError = "";
-    return IDV_OK;
+    return IDV_STATUS_OK;
 }
 
-idv_status get_last_error(idv_error_info* out_error)
+idv_status_t IDV_CALL unsupported_buffer_info(idv_plugin_handle_t, idv_buffer_handle_t, idv_buffer_info_t*)
 {
-    if (!out_error) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    out_error->struct_size = sizeof(*out_error);
-    out_error->status = kLastError[0] ? IDV_ERR_INTERNAL : IDV_OK;
-    out_error->message = kLastError;
-    return IDV_OK;
+    return IDV_STATUS_UNSUPPORTED;
 }
 
-idv_statistics_api_v1 kStatsApi = {
-    sizeof(idv_statistics_api_v1),
-    {1, 0, 0},
+idv_status_t IDV_CALL unsupported_release_buffer(idv_plugin_handle_t, idv_buffer_handle_t)
+{
+    return IDV_STATUS_UNSUPPORTED;
+}
+
+idv_statistics_v1_t kStatsApi = {
+    sizeof(idv_statistics_v1_t),
     compute_basic_stats,
-    get_last_error
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    unsupported_buffer_info,
+    unsupported_release_buffer
+};
+
+const idv_capability_descriptor_t kCapabilities[] = {
+    {
+        sizeof(idv_capability_descriptor_t),
+        IDV_CAPABILITY_STATISTICS,
+        {1, 0, 0, 0},
+        sizeof(idv_statistics_v1_t),
+        &kStatsApi
+    }
+};
+
+idv_status_t IDV_CALL initialise(const idv_host_services_t* services, idv_plugin_handle_t* out_plugin)
+{
+    if (!out_plugin) {
+        return IDV_STATUS_INVALID_ARGUMENT;
+    }
+    auto* plugin = new (std::nothrow) idv_plugin_t();
+    if (!plugin) {
+        return IDV_STATUS_OUT_OF_MEMORY;
+    }
+    plugin->services = services;
+    *out_plugin = plugin;
+    return IDV_STATUS_OK;
+}
+
+idv_status_t IDV_CALL shutdown(idv_plugin_handle_t plugin)
+{
+    delete static_cast<idv_plugin_t*>(plugin);
+    return IDV_STATUS_OK;
+}
+
+const idv_plugin_manifest_t kManifest = {
+    sizeof(idv_plugin_manifest_t),
+    {IDV_CONTRACT_MAJOR_CURRENT, IDV_CONTRACT_MINOR_CURRENT, IDV_CONTRACT_PATCH_CURRENT, 0},
+    {0, 1, 0, 0},
+    "idavie.refactoring.stats",
+    "iDaVIE statistics operation plug-in",
+    "iDaVIE",
+    "MIT",
+    1,
+    kCapabilities,
+    initialise,
+    shutdown
 };
 
 } // namespace
 
-extern "C" idv_status idv_plugin_get_descriptor(idv_plugin_descriptor* out_descriptor)
+extern "C" IDV_API const idv_plugin_manifest_t* IDV_CALL idv_plugin_entry(void)
 {
-    if (!out_descriptor) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    out_descriptor->struct_size = sizeof(*out_descriptor);
-    out_descriptor->plugin_id = "org.idavie.refactoring.stats";
-    out_descriptor->display_name = "iDaVIE statistics operation plug-in";
-    out_descriptor->plugin_version = {0, 1, 0};
-    out_descriptor->abi_version = {IDV_ABI_VERSION_MAJOR, IDV_ABI_VERSION_MINOR, IDV_ABI_VERSION_PATCH};
-    out_descriptor->capability_count = 1;
-    out_descriptor->capabilities = kCapabilities;
-    return IDV_OK;
-}
-
-extern "C" idv_status idv_plugin_initialize(const idv_kernel_services* services, idv_plugin_handle* out_plugin)
-{
-    if (!out_plugin) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    auto* plugin = new (std::nothrow) idv_plugin_t();
-    if (!plugin) {
-        return IDV_ERR_OUT_OF_MEMORY;
-    }
-    plugin->services = services;
-    *out_plugin = plugin;
-    return IDV_OK;
-}
-
-extern "C" idv_status idv_plugin_get_capability(idv_plugin_handle, idv_capability_id capability, void** out_api)
-{
-    if (!out_api) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    if (capability != IDV_CAPABILITY_OPERATION_STATISTICS) {
-        *out_api = nullptr;
-        return IDV_ERR_UNSUPPORTED;
-    }
-    *out_api = &kStatsApi;
-    return IDV_OK;
-}
-
-extern "C" idv_status idv_plugin_shutdown(idv_plugin_handle plugin)
-{
-    delete plugin;
-    return IDV_OK;
+    return &kManifest;
 }

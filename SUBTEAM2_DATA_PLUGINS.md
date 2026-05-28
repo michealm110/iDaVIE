@@ -156,6 +156,18 @@ The key maintainability issue for Sub-team 2 is that these responsibilities are 
 
 ## Draft ABI Direction
 
+Status after Team 1 review: `Plugin_ABI_Contract_v2.docx` is now the authoritative kernel ABI contract. The ABI sketches below should be read as Sub-team 2 design input and historical rationale, not as the contract to implement directly.
+
+Team 1's v2 contract confirms the main Sub-team 2 architectural split:
+
+- FITS I/O is a concrete capability: `IDV_CAPABILITY_FITS_IO`.
+- FITS-specific extras are an optional companion capability: `IDV_CAPABILITY_FITS_EXTENSIONS`.
+- WCS/AST coordinate handling is a separate capability: `IDV_CAPABILITY_WCS_TRANSFORM`.
+- Numerical operations are separate capabilities: `IDV_CAPABILITY_STATISTICS`, `IDV_CAPABILITY_DOWNSAMPLING`, and `IDV_CAPABILITY_SOURCE_FINDING`.
+- `IDV_CAPABILITY_DATA_ANALYSIS` remains as a legacy umbrella capability, not the preferred new operation boundary.
+
+The implementation work for Sub-team 2 should therefore target Team 1's `idavie_plugin.h` names, structs, status codes, and vtables. Any example code in this document that uses earlier names such as `idv_plugin_get_descriptor`, `IDV_CAPABILITY_DATA_FORMAT`, `IDV_CAPABILITY_DATA_OPERATION`, or `IDV_CAPABILITY_OPERATION_STATISTICS` is superseded by the v2 ABI.
+
 An ABI, or Application Binary Interface, is the compiled-code contract between the kernel and native plug-ins. For this proposal, the ABI should be plain C rather than C++ or C#, because C is the most stable common boundary for independently compiled native libraries.
 
 The ABI should separate two concerns:
@@ -167,7 +179,15 @@ This means the kernel should not call arbitrary exported functions discovered by
 
 ### General Kernel Plug-in ABI
 
-Every native plug-in should expose a small fixed set of entry points. These are the only symbols the kernel needs to know before it has identified the plug-in.
+Superseded design note: the earlier proposal used several exported functions. Team 1's v2 ABI now requires exactly one exported symbol:
+
+```c
+IDV_API const idv_plugin_manifest_t* IDV_CALL idv_plugin_entry(void);
+```
+
+The returned manifest contains contract version, plug-in version, identity, capability descriptors, and lifecycle function pointers. Each advertised capability descriptor points at a versioned function table, and every function in those tables receives `idv_plugin_handle_t plugin` as its first argument.
+
+Earlier suggested exported functions were:
 
 Suggested exported functions:
 
@@ -212,6 +232,15 @@ The general ABI should standardise:
 
 The ABI should use fixed-width types and opaque handles. It should avoid exposing C++ classes, STL containers, Unity types, or AST/CFITSIO internal pointers directly across the kernel boundary.
 
+Team 1's v2 contract now defines the shared types to use in implementation:
+
+- `idv_status_t`: signed `int32_t` enum, with `IDV_STATUS_OK = 0`, `IDV_STATUS_CANCELLED = 1`, and failures as negative values.
+- `idv_plugin_handle_t`, `idv_fits_file_handle_t`, `idv_coordinate_frame_handle_t`, `idv_buffer_handle_t`, and `idv_cancellation_token_t`: opaque `void*` handles.
+- `idv_dataset_info_t`, `idv_open_options_t`, `idv_region_request_t`, `idv_array_view_t`, `idv_mutable_array_view_t`, and `idv_buffer_info_t`: shared structs for data movement across capabilities.
+- `IDV_MAX_AXES = 8`, signed `int64_t` axis lengths and coordinates, and 0-based inclusive region bounds.
+
+The earlier sketch below used unsigned status values and unsigned dimensions. That should not be copied into implementation.
+
 Example shared types:
 
 ```c
@@ -247,7 +276,11 @@ This matters because the current code returns unmanaged pointers from native cod
 
 ## Data-format Capability ABI Proposal
 
-The primary capability should be a generic data-format ABI, not a FITS-only ABI. FITS, VOTable, TIFF, and future data sources should all plug into the kernel through the same broad data-format contract where possible.
+Status after Team 1 review: this section's architectural rule still stands, but the proposed generic `IDV_CAPABILITY_DATA_FORMAT` vtable is not in Team 1's v2 registry. The concrete v2 capability for current Sub-team 2 implementation is `IDV_CAPABILITY_FITS_IO`, with optional `IDV_CAPABILITY_FITS_EXTENSIONS`.
+
+The unresolved point to clarify with Team 1 is how future TIFF and VOTable base loading should be represented. Team 1 registered `IDV_CAPABILITY_TIFF_EXTENSIONS` and `IDV_CAPABILITY_VOTABLE_EXTENSIONS`, but the v2 document does not define full base TIFF/VOTable vtables equivalent to FITS I/O. It also uses `IDV_CAPABILITY_DATA_ANALYSIS` as a legacy data-analysis umbrella, so it should not be casually reused as a generic data-format capability without an explicit Team 1 decision.
+
+The primary capability should be a reusable data-format boundary where possible. FITS, VOTable, TIFF, and future data sources should all plug into the kernel through common concepts such as dataset info, metadata, typed buffers, region reads, table columns, and explicit buffer release.
 
 A data-format plug-in's job is to understand an external representation and expose typed datasets, metadata, dimensions, tables, and readable regions through a stable kernel-facing contract.
 
@@ -255,7 +288,15 @@ Data-format plug-ins should not own WCS transformations or statistical calculati
 
 ### Generic Data-format Capability
 
-The generic data-format API can be returned from `idv_plugin_get_capability` when the kernel requests the data-format capability.
+Superseded design note: the generic data-format API below was our proposed unifying shape. Team 1 v2 instead defines `idv_fits_io_v1_t` for FITS with these functions:
+
+- `open_file`, `close_file`, `get_dataset_info`, `read_header`.
+- `read_region_f32` for legacy-style float region reads.
+- `read_region_typed` for typed buffer-handle reads.
+- `read_table_column` and `write_mask_subcube`.
+- `free_image_f32`, `get_buffer_info`, and `release_buffer`.
+
+The same concepts still inform future TIFF/VOTable design, but the names below are not the v2 ABI.
 
 ```c
 #define IDV_CAPABILITY_DATA_FORMAT 0x44415441u /* "DATA" */
@@ -374,7 +415,7 @@ The proposed ABI should pick one coordinate convention and document it across al
 
 ### FITS as a Data-format Plug-in
 
-The FITS plug-in should implement the generic data-format capability. In that role:
+The FITS plug-in should implement Team 1's `IDV_CAPABILITY_FITS_IO` capability. In that role:
 
 - `selected_part` maps to a FITS HDU.
 - `part_count` maps to the number of HDUs.
@@ -408,7 +449,7 @@ typedef struct idv_fits_extension_api_v1 {
 } idv_fits_extension_api_v1;
 ```
 
-This keeps the common ABI reusable while still allowing FITS-specific features where they are genuinely needed.
+This keeps the base FITS I/O ABI focused while still allowing FITS-specific features where they are genuinely needed. Team 1's v2 `IDV_CAPABILITY_FITS_EXTENSIONS` currently covers HDU count, HDU info, raw header-card reads, and buffer release.
 
 ### TIFF as a Data-format Plug-in
 
@@ -497,6 +538,16 @@ Candidate VOTable-specific metadata includes `RESOURCE`, `TABLE`, `FIELD`, `PARA
 
 Data-operation plug-ins should sit on the other side of the boundary from data-format plug-ins. They should not know how to open FITS, TIFF, or VOTable files. They should operate on typed buffers, dataset metadata, masks, and coordinate metadata supplied by the kernel.
 
+Status after Team 1 review: this boundary is now explicitly represented in the v2 ABI. Use Team 1's concrete capability IDs and vtable names:
+
+| ST2 operation concept | Team 1 v2 capability |
+| --- | --- |
+| Statistics, histograms, percentiles, profiles, z-scale | `IDV_CAPABILITY_STATISTICS` / `idv_statistics_v1_t` |
+| Crop/downsample strategy operations | `IDV_CAPABILITY_DOWNSAMPLING` / `idv_downsampling_v1_t` |
+| Labelled-source discovery and source statistics | `IDV_CAPABILITY_SOURCE_FINDING` / `idv_source_finding_v1_t` |
+
+The earlier generic `IDV_CAPABILITY_DATA_OPERATION` sketch below is not part of v2. It should be retained only as rationale for why the concrete operation capabilities should not be folded into FITS I/O.
+
 The common rule is:
 
 ```text
@@ -568,6 +619,8 @@ The operation ABI should treat arrays as 0-based and format-neutral. A source-fi
 
 The statistics plug-in should provide calculations such as min/max, mean, standard deviation, histograms, percentiles, profiles, and z-scale. This corresponds to a large part of the current `DataAnalysis` behaviour.
 
+Team 1's v2 ABI calls this capability `IDV_CAPABILITY_STATISTICS`, not `IDV_CAPABILITY_OPERATION_STATISTICS`, and its vtable is `idv_statistics_v1_t`.
+
 ```c
 #define IDV_CAPABILITY_OPERATION_STATISTICS 0x53544154u /* "STAT" */
 
@@ -627,6 +680,8 @@ This plug-in should not open FITS files, know about HDUs, or create Unity textur
 
 The downsampling plug-in should reduce a data cube or mask cube according to a requested strategy. This should replace the current split between `DataCropAndDownsample` and `MaskCropAndDownsample` with an explicit strategy model.
 
+Team 1's v2 ABI calls this capability `IDV_CAPABILITY_DOWNSAMPLING`, not `IDV_CAPABILITY_OPERATION_DOWNSAMPLING`, and its vtable is `idv_downsampling_v1_t`.
+
 ```c
 #define IDV_CAPABILITY_OPERATION_DOWNSAMPLING 0x44534d50u /* "DSMP" */
 
@@ -666,6 +721,8 @@ The Strategy pattern belongs here. The request names the downsampling strategy, 
 ### Source-finding Operation Plug-in
 
 The source-finding plug-in should identify and describe regions of interest in mask or intensity data. In the current project, this overlaps with `GetMaskedSources`, `GetSourceStats`, `SourceInfo`, and `SourceStats`.
+
+Team 1's v2 ABI calls this capability `IDV_CAPABILITY_SOURCE_FINDING`, not `IDV_CAPABILITY_OPERATION_SOURCE_FINDING`, and its vtable is `idv_source_finding_v1_t`.
 
 ```c
 #define IDV_CAPABILITY_OPERATION_SOURCE_FINDING 0x53524346u /* "SRCF" */
@@ -737,6 +794,8 @@ In the target design, these should be split into capability-focused operation pl
 ## Coordinate-system Capability ABI Proposal
 
 `AstTool` should not be forced into either the data-format category or the data-operation category. Architecturally, it is a coordinate-system plug-in: it interprets coordinate metadata and provides transformations between coordinate spaces.
+
+Status after Team 1 review: this is now `IDV_CAPABILITY_WCS_TRANSFORM` with vtable `idv_wcs_transform_v1_t`. The earlier `IDV_CAPABILITY_COORDINATE_SYSTEM` name below is superseded.
 
 The WCS/coordinate plug-in should sit between data-format plug-ins and data-operation/rendering consumers:
 
@@ -1184,14 +1243,16 @@ The test suite should be split into two levels:
 
 Every native plug-in should pass these tests before it is accepted by the kernel:
 
-- Exports the required entry points: `idv_plugin_get_descriptor`, `idv_plugin_initialize`, `idv_plugin_get_capability`, and `idv_plugin_shutdown`.
-- Returns a descriptor with valid `struct_size`, `plugin_id`, `plugin_version`, `abi_version`, and capability list.
+- Exports exactly one required entry point: `idv_plugin_entry`.
+- Returns an `idv_plugin_manifest_t` with valid `struct_size`, `contract_version`, `plugin_version`, `plugin_id`, lifecycle function pointers, and capability descriptors.
+- Provides capability descriptors with known Team 1 v2 capability IDs and correct function-table sizes.
 - Rejects incompatible ABI major versions.
 - Initialises and shuts down cleanly more than once.
-- Returns `IDV_ERR_UNSUPPORTED` for unknown capabilities.
-- Does not crash when passed null pointers or invalid handles; it should return `IDV_ERR_INVALID_ARGUMENT`.
-- Reports detailed errors through `idv_error_info`.
+- Rejects unknown or unsupported capability IDs during host binding.
+- Does not crash when passed null pointers or invalid handles; it should return `IDV_STATUS_INVALID_ARGUMENT` or `IDV_STATUS_PRECONDITION_FAILED`.
+- Reports detailed errors through `idv_error_info_t` and `idv_plugin_last_error`.
 - Releases all buffers and handles through the matching release/destroy functions.
+- Uses Team 1's buffer-handle lifecycle: every returned `idv_buffer_handle_t` can be queried with `get_buffer_info` and released with the matching `release_buffer`.
 
 ### Data-format Plug-in Conformance
 
@@ -1384,35 +1445,32 @@ Sub-team 2 owns the data plumbing, but it cannot define every boundary in isolat
 
 ### Dependency on Sub-team 1: Architecture and Micro-kernel Core
 
-Sub-team 1 owns the kernel boundary, the plug-in ABI, the layer dependency policy, and the integration spine. Sub-team 2 should therefore treat its ABI sketches as proposed inputs to Sub-team 1, not as unilateral final contracts.
+Sub-team 1 owns the kernel boundary, the plug-in ABI, the layer dependency policy, and the integration spine. With `Plugin_ABI_Contract_v2.docx`, Sub-team 2 should now treat Team 1's v2 ABI as the contract to implement against. The ABI sketches in this document are design history and rationale unless they are explicitly restated using Team 1's names.
 
 Sub-team 2 needs these decisions from Sub-team 1:
 
-- Final shape of the general plug-in lifecycle: descriptor, initialise, capability lookup, shutdown.
-- ABI versioning policy and semantic-versioning rules.
-- Standard `idv_status` values and detailed error reporting shape.
-- Memory ownership policy: kernel allocator versus plug-in-owned buffers.
-- Opaque handle lifecycle rules.
-- Threading model for plug-in calls.
-- Logging and observability hooks exposed through `idv_kernel_services`.
-- CI architecture rules for preventing Unity/SteamVR dependencies in kernel plug-ins.
+- Confirmation that `Plugin_ABI_Contract_v2.docx` is the current source of truth and whether the final header will be named `idavie_plugin.h`.
+- Clarification of the future base capability for TIFF and VOTable loading. The v2 registry includes `TIFX` and `VOTX` extension IDs but does not yet define base TIFF/VOTable I/O vtables.
+- Confirmation of whether `IDV_CAPABILITY_DATA_ANALYSIS` is only a legacy umbrella or may be used as a compatibility alias for combined `STAT`, `DSMP`, and `SRCF`.
+- Final `sizeof` / `_Alignof` expectations for exported structs on the supported platform.
+- CI architecture rules for preventing Unity/SteamVR dependencies in kernel plug-ins and for running `tests/plugin_conformance/v2`.
 - Plug-in packaging and discovery convention: file names, search paths, manifests, signing if required.
 
 Sub-team 2 should deliver these items back to Sub-team 1:
 
-- Required capabilities: data-format, coordinate-system, statistics, downsampling, source-finding.
-- Data structures needed by the data layer: dataset info, header blocks, array views, region requests, buffer handles.
+- Implementations or prototypes for `IDV_CAPABILITY_FITS_IO`, `IDV_CAPABILITY_FITS_EXTENSIONS`, `IDV_CAPABILITY_WCS_TRANSFORM`, `IDV_CAPABILITY_STATISTICS`, `IDV_CAPABILITY_DOWNSAMPLING`, and `IDV_CAPABILITY_SOURCE_FINDING`.
+- Data-layer feedback on `idv_dataset_info_t`, `idv_open_options_t`, `idv_region_request_t`, `idv_array_view_t`, `idv_buffer_info_t`, and coordinate structs.
 - Memory ownership cases that the ABI must support, especially large cube buffers and spectral profiles.
 - Error cases specific to data plug-ins, such as unsupported HDU type, malformed WCS, invalid crop bounds, scalar conversion failure, and out-of-bounds reads.
 - Conformance-test expectations for plug-in admission.
 
 Open integration questions for Sub-team 1:
 
-- Should `release_buffer` live on each capability API, or should the kernel define one global buffer-release API?
+- Is `release_buffer` deliberately repeated on each capability API for v2, or should a later minor/major introduce a global buffer-release API?
 - Should `idv_header_block` preserve raw key order and comments, or only structured key/value metadata?
-- Should plug-ins be allowed to keep stateful dataset handles, or should all calls be stateless?
-- How are long-running reads or streaming reads cancelled?
-- Are plug-in APIs synchronous initially, or does the ABI need async/job handles from the start?
+- Is `read_header` expected to return raw 80-byte FITS cards only, or should a later shared metadata struct exist for TIFF/VOTable and parsed FITS metadata?
+- How should long-running FITS reads participate in cancellation, since `idv_region_request_t` does not currently carry a cancellation token while downsampling and source-finding requests do?
+- Are plug-in APIs synchronous for v2, with async/job handles deferred to a later major?
 
 ### Dependency on Sub-team 3: Rendering Engine
 
@@ -1647,10 +1705,11 @@ This diagram is the proposed Single Responsibility split for `FitsReader`. The m
 
 This draft is now broad enough to support the Sub-team 2 design document. The remaining work is refinement rather than new architectural discovery:
 
-- Review the executable prototype in `refactoring-examples/subteam2`, which implements a small ABI harness, FITS-lite data-format plug-in, and statistics operation plug-in.
-- Validate the proposed ABI names and lifecycle rules with Sub-team 1.
-- Validate `idv_buffer_info`, scalar types, axis ordering, and downsampling outputs with Sub-team 3.
-- Replace placeholder C types such as `idv_header_block`, `idv_table_schema`, `idv_error_info`, `idv_coordinate_context`, and `idv_zscale_result` with final shared definitions from the team ABI.
+- Update the executable prototype in `refactoring-examples/subteam2` to implement Team 1's v2 ABI: `idv_plugin_entry`, `idv_plugin_manifest_t`, capability descriptors, signed `idv_status_t`, and handle-first vtable calls.
+- Replace earlier proposed ABI names with Team 1 v2 names throughout the final report, especially `IDV_CAPABILITY_FITS_IO`, `IDV_CAPABILITY_WCS_TRANSFORM`, `IDV_CAPABILITY_STATISTICS`, `IDV_CAPABILITY_DOWNSAMPLING`, and `IDV_CAPABILITY_SOURCE_FINDING`.
+- Ask Sub-team 1 to clarify the base TIFF/VOTable loading story, because v2 defines `TIFX`/`VOTX` extension IDs but no full TIFF/VOTable I/O vtables.
+- Validate `idv_buffer_info_t`, scalar types, axis ordering, buffer ownership, and downsampling outputs with Sub-team 3.
+- Replace placeholder C types such as `idv_header_block`, `idv_table_schema`, and local `idv_error_info` sketches with Team 1 v2 shared definitions or clearly mark them as future extensions.
 - Convert the Mermaid diagrams into the required final report notation if the team standardises on PlantUML, Mermaid, or draw.io XML.
 - Add concrete file names for the reference corpus once the team chooses sample FITS, TIFF, and VOTable files.
-- Trim or move long ABI samples into an appendix if the final design document has a page limit.
+- Trim or move superseded ABI samples into an appendix if the final design document has a page limit.

@@ -4,9 +4,9 @@ This directory contains a small native prototype for the Sub-team 2 plug-in arch
 
 It demonstrates:
 
-- a stable C-style kernel plug-in ABI;
-- a data-format capability implemented by `fits_lite_plugin`;
-- a data-operation/statistics capability implemented by `stats_plugin`;
+- the Team 1 ABI v2 shape: one `idv_plugin_entry` export, a manifest, capability descriptors, and handle-first vtables;
+- a small `IDV_CAPABILITY_FITS_IO` implementation in `fits_lite_plugin`;
+- a small `IDV_CAPABILITY_STATISTICS` implementation in `stats_plugin`;
 - a `dlopen`-based conformance harness that loads both plug-ins without Unity.
 
 This is a refactoring example, not a production replacement for `idavie_native`.

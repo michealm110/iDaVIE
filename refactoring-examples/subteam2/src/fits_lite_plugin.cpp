@@ -10,40 +10,33 @@
 #include <vector>
 
 struct idv_plugin_t {
-    const idv_kernel_services* services;
+    const idv_host_services_t* services;
 };
 
 struct idv_buffer_t {
     std::vector<unsigned char> bytes;
-    idv_scalar_type scalar_type = IDV_SCALAR_UINT8;
+    idv_scalar_type_t scalar_type = IDV_SCALAR_UINT8;
     uint32_t axis_count = 1;
-    uint64_t axis_lengths[8] = {0};
+    int64_t axis_lengths[IDV_MAX_AXES] = {0};
 };
 
-struct idv_dataset_t {
+struct fits_file_t {
     std::string path;
     std::vector<std::string> cards;
     std::string header_text;
     int bitpix = 0;
     uint32_t axis_count = 0;
-    uint64_t axis_lengths[8] = {0};
-    uint64_t data_offset = 0;
+    int64_t axis_lengths[IDV_MAX_AXES] = {0};
+    int64_t data_offset = 0;
     std::string last_error;
 };
 
 namespace {
 
-const idv_capability_id kCapabilities[] = {IDV_CAPABILITY_DATA_FORMAT};
-
-idv_version version()
+idv_status_t fail(fits_file_t* file, const std::string& message, idv_status_t status)
 {
-    return {IDV_ABI_VERSION_MAJOR, IDV_ABI_VERSION_MINOR, IDV_ABI_VERSION_PATCH};
-}
-
-idv_status fail(idv_dataset_t* dataset, const std::string& message, idv_status status)
-{
-    if (dataset) {
-        dataset->last_error = message;
+    if (file) {
+        file->last_error = message;
     }
     return status;
 }
@@ -147,7 +140,7 @@ size_t bytes_per_pixel(int bitpix)
     }
 }
 
-idv_scalar_type scalar_for_bitpix(int bitpix)
+idv_scalar_type_t scalar_for_bitpix(int bitpix)
 {
     switch (bitpix) {
     case 8:
@@ -165,35 +158,41 @@ idv_scalar_type scalar_for_bitpix(int bitpix)
     }
 }
 
-idv_status open_dataset(const char* path, const idv_open_options* options, idv_dataset_handle* out_dataset)
+idv_status_t IDV_CALL open_file(
+    idv_plugin_handle_t,
+    const char* path,
+    int32_t path_byte_length,
+    const idv_open_options_t* options,
+    idv_fits_file_handle_t* out_file)
 {
-    if (!path || !out_dataset) {
-        return IDV_ERR_INVALID_ARGUMENT;
+    if (!path || path_byte_length < 0 || !out_file) {
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
     if (options && options->mode != IDV_OPEN_READ_ONLY) {
-        return IDV_ERR_UNSUPPORTED;
+        return IDV_STATUS_UNSUPPORTED;
     }
-    FILE* file = std::fopen(path, "rb");
-    if (!file) {
-        return IDV_ERR_IO;
+    std::string path_string(path, static_cast<size_t>(path_byte_length));
+    FILE* stream = std::fopen(path_string.c_str(), "rb");
+    if (!stream) {
+        return IDV_STATUS_IO_ERROR;
     }
 
-    auto* dataset = new (std::nothrow) idv_dataset_t();
-    if (!dataset) {
-        std::fclose(file);
-        return IDV_ERR_OUT_OF_MEMORY;
+    auto* file = new (std::nothrow) fits_file_t();
+    if (!file) {
+        std::fclose(stream);
+        return IDV_STATUS_OUT_OF_MEMORY;
     }
-    dataset->path = path;
+    file->path = path_string;
 
     unsigned char card_buf[80];
-    uint64_t bytes_read = 0;
+    int64_t bytes_read = 0;
     bool found_end = false;
-    while (std::fread(card_buf, 1, sizeof(card_buf), file) == sizeof(card_buf)) {
+    while (std::fread(card_buf, 1, sizeof(card_buf), stream) == sizeof(card_buf)) {
         bytes_read += sizeof(card_buf);
         std::string card(reinterpret_cast<char*>(card_buf), sizeof(card_buf));
-        dataset->cards.push_back(card);
-        dataset->header_text += card;
-        dataset->header_text += "\n";
+        file->cards.push_back(card);
+        file->header_text += card;
+        file->header_text += "\n";
         if (card.compare(0, 3, "END") == 0) {
             found_end = true;
             break;
@@ -201,154 +200,158 @@ idv_status open_dataset(const char* path, const idv_open_options* options, idv_d
     }
 
     if (!found_end) {
-        std::fclose(file);
-        delete dataset;
-        return IDV_ERR_FORMAT;
+        std::fclose(stream);
+        delete file;
+        return IDV_STATUS_FORMAT_ERROR;
     }
 
-    dataset->data_offset = ((bytes_read + 2879) / 2880) * 2880;
+    file->data_offset = ((bytes_read + 2879) / 2880) * 2880;
 
     long long parsed = 0;
-    for (const auto& card : dataset->cards) {
+    for (const auto& card : file->cards) {
         if (parse_int_card(card, "BITPIX", &parsed)) {
-            dataset->bitpix = static_cast<int>(parsed);
+            file->bitpix = static_cast<int>(parsed);
         } else if (parse_int_card(card, "NAXIS ", &parsed)) {
-            dataset->axis_count = static_cast<uint32_t>(parsed);
+            file->axis_count = static_cast<uint32_t>(parsed);
         } else {
-            for (uint32_t axis = 0; axis < 8; ++axis) {
+            for (uint32_t axis = 0; axis < IDV_MAX_AXES; ++axis) {
                 char key[16];
                 std::snprintf(key, sizeof(key), "NAXIS%u", axis + 1);
                 if (parse_int_card(card, key, &parsed)) {
-                    dataset->axis_lengths[axis] = static_cast<uint64_t>(parsed);
+                    file->axis_lengths[axis] = static_cast<int64_t>(parsed);
                 }
             }
         }
     }
 
-    std::fclose(file);
-    if (dataset->axis_count == 0 || dataset->axis_count > 8 || bytes_per_pixel(dataset->bitpix) == 0) {
-        delete dataset;
-        return IDV_ERR_FORMAT;
+    std::fclose(stream);
+    if (file->axis_count == 0 || file->axis_count > IDV_MAX_AXES || bytes_per_pixel(file->bitpix) == 0) {
+        delete file;
+        return IDV_STATUS_FORMAT_ERROR;
     }
 
-    *out_dataset = dataset;
-    return IDV_OK;
+    *out_file = file;
+    return IDV_STATUS_OK;
 }
 
-idv_status close_dataset(idv_dataset_handle dataset)
+idv_status_t IDV_CALL close_file(idv_plugin_handle_t, idv_fits_file_handle_t file)
 {
-    if (!dataset) {
-        return IDV_ERR_INVALID_ARGUMENT;
+    if (!file) {
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
-    delete dataset;
-    return IDV_OK;
+    delete static_cast<fits_file_t*>(file);
+    return IDV_STATUS_OK;
 }
 
-idv_status get_dataset_info(idv_dataset_handle dataset, idv_dataset_info* out_info)
+idv_status_t IDV_CALL get_dataset_info(idv_plugin_handle_t, idv_fits_file_handle_t file_handle, idv_dataset_info_t* out_info)
 {
-    if (!dataset || !out_info) {
-        return IDV_ERR_INVALID_ARGUMENT;
+    auto* file = static_cast<fits_file_t*>(file_handle);
+    if (!file || !out_info) {
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
     std::memset(out_info, 0, sizeof(*out_info));
     out_info->struct_size = sizeof(*out_info);
-    out_info->kind = dataset->axis_count >= 3 ? IDV_DATASET_VOLUME : IDV_DATASET_IMAGE;
-    out_info->scalar_type = scalar_for_bitpix(dataset->bitpix);
-    out_info->axis_count = dataset->axis_count;
+    out_info->kind = file->axis_count >= 3 ? IDV_DATASET_VOLUME : IDV_DATASET_IMAGE;
+    out_info->scalar_type = scalar_for_bitpix(file->bitpix);
+    out_info->axis_count = file->axis_count;
     out_info->part_count = 1;
-    for (uint32_t i = 0; i < dataset->axis_count; ++i) {
-        out_info->axis_lengths[i] = dataset->axis_lengths[i];
+    for (uint32_t i = 0; i < file->axis_count; ++i) {
+        out_info->axis_lengths[i] = file->axis_lengths[i];
     }
-    return IDV_OK;
+    return IDV_STATUS_OK;
 }
 
-idv_status read_header(idv_dataset_handle dataset, idv_buffer_handle* out_header)
+idv_status_t IDV_CALL read_header(idv_plugin_handle_t, idv_fits_file_handle_t file_handle, idv_buffer_handle_t* out_header)
 {
-    if (!dataset || !out_header) {
-        return IDV_ERR_INVALID_ARGUMENT;
+    auto* file = static_cast<fits_file_t*>(file_handle);
+    if (!file || !out_header) {
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
     auto* buffer = new (std::nothrow) idv_buffer_t();
     if (!buffer) {
-        return fail(dataset, "Could not allocate header buffer", IDV_ERR_OUT_OF_MEMORY);
+        return fail(file, "Could not allocate header buffer", IDV_STATUS_OUT_OF_MEMORY);
     }
-    buffer->bytes.assign(dataset->header_text.begin(), dataset->header_text.end());
+    buffer->bytes.assign(file->header_text.begin(), file->header_text.end());
     buffer->bytes.push_back('\0');
     buffer->scalar_type = IDV_SCALAR_UINT8;
     buffer->axis_count = 1;
     buffer->axis_lengths[0] = buffer->bytes.size();
     *out_header = buffer;
-    return IDV_OK;
+    return IDV_STATUS_OK;
 }
 
-idv_status read_region(idv_dataset_handle dataset, const idv_region_request* request, idv_buffer_handle* out_buffer)
+idv_status_t IDV_CALL read_region_typed(idv_plugin_handle_t, idv_fits_file_handle_t file_handle, const idv_region_request_t* request, idv_buffer_handle_t* out_buffer)
 {
-    if (!dataset || !request || !out_buffer) {
-        return IDV_ERR_INVALID_ARGUMENT;
+    auto* file = static_cast<fits_file_t*>(file_handle);
+    if (!file || !request || !out_buffer) {
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
-    if (request->part_index != 0 || request->axis_count != dataset->axis_count) {
-        return fail(dataset, "Unsupported part index or axis count", IDV_ERR_UNSUPPORTED);
+    if (request->part_index != 0 || request->axis_count != file->axis_count) {
+        return fail(file, "Unsupported part index or axis count", IDV_STATUS_UNSUPPORTED);
     }
     if (request->output_type != IDV_SCALAR_FLOAT64) {
-        return fail(dataset, "fits_lite only emits float64 region buffers", IDV_ERR_UNSUPPORTED);
+        return fail(file, "fits_lite only emits float64 region buffers", IDV_STATUS_UNSUPPORTED);
     }
-    uint64_t out_lengths[8] = {0};
-    uint64_t element_count = 1;
-    for (uint32_t axis = 0; axis < dataset->axis_count; ++axis) {
-        if (request->start[axis] > request->end[axis] || request->end[axis] >= dataset->axis_lengths[axis]) {
-            return fail(dataset, "Region request is out of bounds", IDV_ERR_INVALID_ARGUMENT);
+    int64_t out_lengths[IDV_MAX_AXES] = {0};
+    int64_t element_count = 1;
+    for (uint32_t axis = 0; axis < file->axis_count; ++axis) {
+        if (request->start[axis] > request->end[axis] || request->end[axis] >= file->axis_lengths[axis]) {
+            return fail(file, "Region request is out of bounds", IDV_STATUS_INVALID_ARGUMENT);
         }
         out_lengths[axis] = request->end[axis] - request->start[axis] + 1;
         element_count *= out_lengths[axis];
     }
 
-    FILE* file = std::fopen(dataset->path.c_str(), "rb");
-    if (!file) {
-        return fail(dataset, "Could not reopen FITS file for region read", IDV_ERR_IO);
+    FILE* stream = std::fopen(file->path.c_str(), "rb");
+    if (!stream) {
+        return fail(file, "Could not reopen FITS file for region read", IDV_STATUS_IO_ERROR);
     }
 
     auto* buffer = new (std::nothrow) idv_buffer_t();
     if (!buffer) {
-        std::fclose(file);
-        return fail(dataset, "Could not allocate region buffer", IDV_ERR_OUT_OF_MEMORY);
+        std::fclose(stream);
+        return fail(file, "Could not allocate region buffer", IDV_STATUS_OUT_OF_MEMORY);
     }
     buffer->bytes.resize(element_count * sizeof(double));
     buffer->scalar_type = IDV_SCALAR_FLOAT64;
-    buffer->axis_count = dataset->axis_count;
-    for (uint32_t i = 0; i < dataset->axis_count; ++i) {
+    buffer->axis_count = file->axis_count;
+    for (uint32_t i = 0; i < file->axis_count; ++i) {
         buffer->axis_lengths[i] = out_lengths[i];
     }
 
-    const size_t bpp = bytes_per_pixel(dataset->bitpix);
-    const uint64_t nx = dataset->axis_lengths[0];
-    const uint64_t ny = dataset->axis_count > 1 ? dataset->axis_lengths[1] : 1;
+    const size_t bpp = bytes_per_pixel(file->bitpix);
+    const int64_t nx = file->axis_lengths[0];
+    const int64_t ny = file->axis_count > 1 ? file->axis_lengths[1] : 1;
     double* out = reinterpret_cast<double*>(buffer->bytes.data());
-    uint64_t out_index = 0;
+    int64_t out_index = 0;
     std::vector<unsigned char> pixel(bpp);
 
-    for (uint64_t z = request->start[2]; z <= request->end[2]; ++z) {
-        for (uint64_t y = request->start[1]; y <= request->end[1]; ++y) {
-            for (uint64_t x = request->start[0]; x <= request->end[0]; ++x) {
-                const uint64_t pixel_index = x + y * nx + z * nx * ny;
-                const uint64_t offset = dataset->data_offset + pixel_index * bpp;
-                if (std::fseek(file, static_cast<long>(offset), SEEK_SET) != 0 ||
-                    std::fread(pixel.data(), 1, bpp, file) != bpp) {
-                    std::fclose(file);
+    for (int64_t z = request->start[2]; z <= request->end[2]; ++z) {
+        for (int64_t y = request->start[1]; y <= request->end[1]; ++y) {
+            for (int64_t x = request->start[0]; x <= request->end[0]; ++x) {
+                const int64_t pixel_index = x + y * nx + z * nx * ny;
+                const int64_t offset = file->data_offset + pixel_index * static_cast<int64_t>(bpp);
+                if (std::fseek(stream, static_cast<long>(offset), SEEK_SET) != 0 ||
+                    std::fread(pixel.data(), 1, bpp, stream) != bpp) {
+                    std::fclose(stream);
                     delete buffer;
-                    return fail(dataset, "Could not read FITS pixel data", IDV_ERR_IO);
+                    return fail(file, "Could not read FITS pixel data", IDV_STATUS_IO_ERROR);
                 }
-                out[out_index++] = read_numeric_value(pixel.data(), dataset->bitpix);
+                out[out_index++] = read_numeric_value(pixel.data(), file->bitpix);
             }
         }
     }
 
-    std::fclose(file);
+    std::fclose(stream);
     *out_buffer = buffer;
-    return IDV_OK;
+    return IDV_STATUS_OK;
 }
 
-idv_status get_buffer_info(idv_buffer_handle buffer, idv_buffer_info* out_info)
+idv_status_t IDV_CALL get_buffer_info(idv_plugin_handle_t, idv_buffer_handle_t buffer_handle, idv_buffer_info_t* out_info)
 {
+    auto* buffer = static_cast<idv_buffer_t*>(buffer_handle);
     if (!buffer || !out_info) {
-        return IDV_ERR_INVALID_ARGUMENT;
+        return IDV_STATUS_INVALID_ARGUMENT;
     }
     std::memset(out_info, 0, sizeof(*out_info));
     out_info->struct_size = sizeof(*out_info);
@@ -359,85 +362,98 @@ idv_status get_buffer_info(idv_buffer_handle buffer, idv_buffer_info* out_info)
     for (uint32_t i = 0; i < buffer->axis_count; ++i) {
         out_info->axis_lengths[i] = buffer->axis_lengths[i];
     }
-    return IDV_OK;
+    return IDV_STATUS_OK;
 }
 
-idv_status release_buffer(idv_buffer_handle buffer)
+idv_status_t IDV_CALL release_buffer(idv_plugin_handle_t, idv_buffer_handle_t buffer)
 {
-    delete buffer;
-    return IDV_OK;
+    delete static_cast<idv_buffer_t*>(buffer);
+    return IDV_STATUS_OK;
 }
 
-idv_status get_last_error(idv_dataset_handle dataset, idv_error_info* out_error)
+idv_status_t IDV_CALL unsupported_read_region_f32(idv_plugin_handle_t, idv_fits_file_handle_t, const idv_region_request_t*, float**, int64_t*)
 {
-    if (!out_error) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    out_error->struct_size = sizeof(*out_error);
-    out_error->status = dataset && !dataset->last_error.empty() ? IDV_ERR_INTERNAL : IDV_OK;
-    out_error->message = dataset ? dataset->last_error.c_str() : "";
-    return IDV_OK;
+    return IDV_STATUS_UNSUPPORTED;
 }
 
-idv_data_format_api_v1 kDataFormatApi = {
-    sizeof(idv_data_format_api_v1),
-    {1, 0, 0},
-    open_dataset,
-    close_dataset,
+idv_status_t IDV_CALL unsupported_read_table_column(idv_plugin_handle_t, idv_fits_file_handle_t, uint32_t, idv_buffer_handle_t*)
+{
+    return IDV_STATUS_UNSUPPORTED;
+}
+
+idv_status_t IDV_CALL unsupported_write_mask_subcube(idv_plugin_handle_t, idv_fits_file_handle_t, const idv_region_request_t*, const int16_t*, int64_t)
+{
+    return IDV_STATUS_UNSUPPORTED;
+}
+
+idv_status_t IDV_CALL free_image_f32(idv_plugin_handle_t, float* voxels)
+{
+    delete[] voxels;
+    return IDV_STATUS_OK;
+}
+
+idv_fits_io_v1_t kFitsIoApi = {
+    sizeof(idv_fits_io_v1_t),
+    open_file,
+    close_file,
     get_dataset_info,
     read_header,
-    read_region,
+    unsupported_read_region_f32,
+    read_region_typed,
+    unsupported_read_table_column,
+    unsupported_write_mask_subcube,
+    free_image_f32,
     get_buffer_info,
-    release_buffer,
-    get_last_error
+    release_buffer
+};
+
+const idv_capability_descriptor_t kCapabilities[] = {
+    {
+        sizeof(idv_capability_descriptor_t),
+        IDV_CAPABILITY_FITS_IO,
+        {1, 0, 0, 0},
+        sizeof(idv_fits_io_v1_t),
+        &kFitsIoApi
+    }
+};
+
+idv_status_t IDV_CALL initialise(const idv_host_services_t* services, idv_plugin_handle_t* out_plugin)
+{
+    if (!out_plugin) {
+        return IDV_STATUS_INVALID_ARGUMENT;
+    }
+    auto* plugin = new (std::nothrow) idv_plugin_t();
+    if (!plugin) {
+        return IDV_STATUS_OUT_OF_MEMORY;
+    }
+    plugin->services = services;
+    *out_plugin = plugin;
+    return IDV_STATUS_OK;
+}
+
+idv_status_t IDV_CALL shutdown(idv_plugin_handle_t plugin)
+{
+    delete static_cast<idv_plugin_t*>(plugin);
+    return IDV_STATUS_OK;
+}
+
+const idv_plugin_manifest_t kManifest = {
+    sizeof(idv_plugin_manifest_t),
+    {IDV_CONTRACT_MAJOR_CURRENT, IDV_CONTRACT_MINOR_CURRENT, IDV_CONTRACT_PATCH_CURRENT, 0},
+    {0, 1, 0, 0},
+    "idavie.refactoring.fits-lite",
+    "iDaVIE FITS lite I/O plug-in",
+    "iDaVIE",
+    "MIT",
+    1,
+    kCapabilities,
+    initialise,
+    shutdown
 };
 
 } // namespace
 
-extern "C" idv_status idv_plugin_get_descriptor(idv_plugin_descriptor* out_descriptor)
+extern "C" IDV_API const idv_plugin_manifest_t* IDV_CALL idv_plugin_entry(void)
 {
-    if (!out_descriptor) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    out_descriptor->struct_size = sizeof(*out_descriptor);
-    out_descriptor->plugin_id = "org.idavie.refactoring.fits_lite";
-    out_descriptor->display_name = "iDaVIE FITS lite data-format plug-in";
-    out_descriptor->plugin_version = {0, 1, 0};
-    out_descriptor->abi_version = version();
-    out_descriptor->capability_count = 1;
-    out_descriptor->capabilities = kCapabilities;
-    return IDV_OK;
-}
-
-extern "C" idv_status idv_plugin_initialize(const idv_kernel_services* services, idv_plugin_handle* out_plugin)
-{
-    if (!out_plugin) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    auto* plugin = new (std::nothrow) idv_plugin_t();
-    if (!plugin) {
-        return IDV_ERR_OUT_OF_MEMORY;
-    }
-    plugin->services = services;
-    *out_plugin = plugin;
-    return IDV_OK;
-}
-
-extern "C" idv_status idv_plugin_get_capability(idv_plugin_handle, idv_capability_id capability, void** out_api)
-{
-    if (!out_api) {
-        return IDV_ERR_INVALID_ARGUMENT;
-    }
-    if (capability != IDV_CAPABILITY_DATA_FORMAT) {
-        *out_api = nullptr;
-        return IDV_ERR_UNSUPPORTED;
-    }
-    *out_api = &kDataFormatApi;
-    return IDV_OK;
-}
-
-extern "C" idv_status idv_plugin_shutdown(idv_plugin_handle plugin)
-{
-    delete plugin;
-    return IDV_OK;
+    return &kManifest;
 }
