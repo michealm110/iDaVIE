@@ -175,18 +175,12 @@ FitsAdapterError CfitsioFile::read_region_f32(const idv_region_request_t& reques
     int status = 0;
     int anynul = 0;
     float nulval = 0.0f;
-    long first[IDV_MAX_AXES] = {1};
-    long last[IDV_MAX_AXES] = {1};
-    long increment[IDV_MAX_AXES] = {1};
+    const long first_pixel = 1;
+    const long nelements = static_cast<long>(count);
 
-    for (uint32_t axis = 0; axis < request.axis_count; ++axis) {
-        first[axis] = static_cast<long>(request.start[axis] + 1);
-        last[axis] = static_cast<long>(request.end[axis] + 1);
-    }
-
-    if (fits_read_subset(file_, TFLOAT, first, last, increment, &nulval, out_voxels->data(), &anynul, &status) != 0) {
+    if (fits_read_img(file_, TFLOAT, first_pixel, nelements, &nulval, out_voxels->data(), &anynul, &status) != 0) {
         out_voxels->clear();
-        return fail(status, "CFITSIO could not read FITS image subset as float32");
+        return fail(status, "CFITSIO could not read FITS image as float32");
     }
     return ok();
 }
@@ -217,32 +211,92 @@ FitsAdapterError CfitsioFile::read_region_typed(const idv_region_request_t& requ
         return {IDV_STATUS_INVALID_ARGUMENT, 0, "FITS region is outside image bounds"};
     }
 
-    const int cfitsio_type = cfitsio_type_from_scalar(type);
-    const int64_t element_size = scalar_size_bytes(type);
-    if (cfitsio_type == 0 || element_size == 0) {
+    const int64_t count = region_element_count(request);
+    switch (type) {
+    case IDV_SCALAR_FLOAT32: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        out_bytes->resize(temp.size() * sizeof(float));
+        std::memcpy(out_bytes->data(), temp.data(), out_bytes->size());
+        return ok();
+    }
+    case IDV_SCALAR_FLOAT64: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        std::vector<double> converted(temp.size());
+        std::transform(temp.begin(), temp.end(), converted.begin(), [](float value) { return static_cast<double>(value); });
+        out_bytes->resize(converted.size() * sizeof(double));
+        std::memcpy(out_bytes->data(), converted.data(), out_bytes->size());
+        return ok();
+    }
+    case IDV_SCALAR_INT16: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        std::vector<int16_t> converted(temp.size());
+        std::transform(temp.begin(), temp.end(), converted.begin(), [](float value) { return static_cast<int16_t>(value); });
+        out_bytes->resize(converted.size() * sizeof(int16_t));
+        std::memcpy(out_bytes->data(), converted.data(), out_bytes->size());
+        return ok();
+    }
+    case IDV_SCALAR_INT32: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        std::vector<int32_t> converted(temp.size());
+        std::transform(temp.begin(), temp.end(), converted.begin(), [](float value) { return static_cast<int32_t>(value); });
+        out_bytes->resize(converted.size() * sizeof(int32_t));
+        std::memcpy(out_bytes->data(), converted.data(), out_bytes->size());
+        return ok();
+    }
+    case IDV_SCALAR_UINT8: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        std::vector<unsigned char> converted(temp.size());
+        std::transform(temp.begin(), temp.end(), converted.begin(), [](float value) { return static_cast<unsigned char>(value); });
+        *out_bytes = std::move(converted);
+        return ok();
+    }
+    case IDV_SCALAR_INT64: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        std::vector<int64_t> converted(temp.size());
+        std::transform(temp.begin(), temp.end(), converted.begin(), [](float value) { return static_cast<int64_t>(value); });
+        out_bytes->resize(converted.size() * sizeof(int64_t));
+        std::memcpy(out_bytes->data(), converted.data(), out_bytes->size());
+        return ok();
+    }
+    case IDV_SCALAR_INT8: {
+        std::vector<float> temp;
+        auto result = read_region_f32(request, &temp);
+        if (result.status != IDV_STATUS_OK) {
+            return result;
+        }
+        std::vector<int8_t> converted(temp.size());
+        std::transform(temp.begin(), temp.end(), converted.begin(), [](float value) { return static_cast<int8_t>(value); });
+        out_bytes->resize(converted.size() * sizeof(int8_t));
+        std::memcpy(out_bytes->data(), converted.data(), out_bytes->size());
+        return ok();
+    }
+    default:
         return {IDV_STATUS_UNSUPPORTED, 0, "Unsupported FITS output scalar type"};
     }
-
-    const int64_t count = region_element_count(request);
-    out_bytes->assign(static_cast<size_t>(count * element_size), 0);
-
-    int status = 0;
-    int anynul = 0;
-    double nulval = 0.0;
-    long first[IDV_MAX_AXES] = {1};
-    long last[IDV_MAX_AXES] = {1};
-    long increment[IDV_MAX_AXES] = {1};
-
-    for (uint32_t axis = 0; axis < request.axis_count; ++axis) {
-        first[axis] = static_cast<long>(request.start[axis] + 1);
-        last[axis] = static_cast<long>(request.end[axis] + 1);
-    }
-
-    if (fits_read_subset(file_, cfitsio_type, first, last, increment, &nulval, out_bytes->data(), &anynul, &status) != 0) {
-        out_bytes->clear();
-        return fail(status, "CFITSIO could not read FITS image subset");
-    }
-    return ok();
 }
 
 idv_status_t map_cfitsio_status(int cfitsio_status)

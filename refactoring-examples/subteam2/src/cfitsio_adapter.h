@@ -3,11 +3,10 @@
 
 #include "idv_plugin_abi.h"
 
+#include <fitsio.h>
 #include <cstdint>
 #include <string>
 #include <vector>
-
-struct fitsfile;
 
 namespace idv {
 
