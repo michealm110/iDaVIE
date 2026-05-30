@@ -116,7 +116,7 @@ idv_plugin_source_finding   --> kernel host_services (coord transform)  -/-> AST
 
 ### 6.1 Shared Types
 
-Key shared types from the v2 contract: `idv_array_view_t` (struct_size, `@borrowed` data pointer, byte_length, scalar_type, axis_count, axis_lengths/strides arrays up to `IDV_MAX_AXES=8`). `idv_buffer_handle_t` (opaque `void*`). `idv_buffer_info_t` (byte_length, scalar_type, element_count, axis_count, axis_lengths). `idv_status_t` (`int32_t`, contract §4.1): `IDV_STATUS_OK=0`, `IDV_STATUS_CANCELLED=1`; errors are negative: `IDV_STATUS_INVALID_ARGUMENT=-1`, `IDV_STATUS_OUT_OF_MEMORY=-2`, `IDV_STATUS_NOT_SUPPORTED=-3`, `IDV_STATUS_NOT_FOUND=-4`, `IDV_STATUS_IO_ERROR=-5`, `IDV_STATUS_VERSION_MISMATCH=-6`, `IDV_STATUS_PRECONDITION_FAILED=-7`, `IDV_STATUS_UNSUPPORTED=-8`, `IDV_STATUS_FORMAT_ERROR=-10`, `IDV_STATUS_PLUGIN_INTERNAL_ERROR=-100`. For the all-NaN case, map to `IDV_STATUS_PRECONDITION_FAILED` (no `NO_DATA` code exists in the contract; requesting `IDV_STATUS_NO_DATA` from ST1 is an alternative — see §4.1 Minor-bump rule). `idv_cancellation_token_t` and `idv_plugin_handle_t` are nullable opaque `void*` handles.
+Key shared types from the v2 contract: `idv_array_view_t` (struct_size, `@borrowed` data pointer, byte_length, scalar_type, axis_count, axis_lengths/strides arrays up to `IDV_MAX_AXES=8`). `idv_buffer_handle_t` (opaque `void*`). `idv_buffer_info_t` (byte_length, scalar_type, element_count, axis_count, axis_lengths). `idv_status_t` (`int32_t`, contract §4.1): `IDV_STATUS_OK=0`, `IDV_STATUS_CANCELLED=1`; errors are negative: `IDV_STATUS_INVALID_ARGUMENT=-1`, `IDV_STATUS_OUT_OF_MEMORY=-3`, `IDV_STATUS_UNSUPPORTED=-5`, `IDV_STATUS_PRECONDITION_FAILED=-6`, `IDV_STATUS_VERSION_MISMATCH=-7`, `IDV_STATUS_CAPABILITY_CONFLICT=-8`, `IDV_STATUS_THREAD_AFFINITY_ERROR=-9`, `IDV_STATUS_FORMAT_ERROR=-10`, `IDV_STATUS_PLUGIN_INTERNAL_ERROR=-100`. For unsupported scalar/shape cases, use `IDV_STATUS_UNSUPPORTED`; for invalid or double-released handles, use `IDV_STATUS_PRECONDITION_FAILED`; for malformed or incompatible serialized data, use `IDV_STATUS_FORMAT_ERROR`. `idv_cancellation_token_t` and `idv_plugin_handle_t` are nullable opaque `void*` handles.
 
 ### 6.2 Statistics vtable (`IDV_CAPABILITY_STATISTICS = 0x53544154`)
 
@@ -209,7 +209,7 @@ Manifest: `plugin_id: "za.ac.idia.idavie.downsampling"`, capability `0x44534D50`
 
 ### 6.4 Source Finding vtable (`IDV_CAPABILITY_SOURCE_FINDING = 0x53524346`)
 
-Supporting structs: `idv_source_info_t` (bbox_min/max[3], label), `idv_source_stats_t` (source, voxel_count, centroid[3], flux_sum, peak_value, channel/velocity vsys/w20, spectral_profile handle), `idv_source_finding_request_t` (background_label, connectivity, flags, cancel_token), `idv_coordinate_context_t` (frame handle, spectral_axis). **ADR-pending:** `idv_coordinate_context_t.frame` is an `idv_coordinate_frame_handle_t` produced by the WCS plug-in; cross-plug-in handle passing violates contract §9.6. Resolution depends on the same Architecture Guild decision as AstTool DEP-08 (see Fix #3).
+Supporting structs: `idv_source_info_t` (bbox_min/max[3], label), `idv_source_stats_t` (source, voxel_count, centroid[3], flux_sum, peak_value, channel/velocity vsys/w20, spectral_profile handle), `idv_source_finding_request_t` (background_label, connectivity, flags, cancel_token), `idv_coordinate_context_t` (frame handle, spectral_axis). `idv_coordinate_context_t.frame` is an `idv_coordinate_frame_handle_t` produced by the WCS plug-in and mediated by the kernel; the DataAnalysis plug-in consumes it through the WCS callback surface rather than linking AST directly.
 
 ```c
 typedef struct idv_source_finding_v1_s {
@@ -284,7 +284,7 @@ idv_status_t status = vtable->downsample(plugin, &input_view, &request, &output)
 
 Improvements: 0-based half-open intervals, self-describing output, extensible strategy enum, unified float/mask path, typed lifecycle, cancellation. **CK (downsample):** WMC 16->3 (-81%), CBO 5->1 (-80%), LCOM 8->1 (-88%).
 
-**AST decoupling** (`GetSourceStats`): Legacy directly calls `astTranN` (hard link-time dep). Refactored receives an `idv_coordinate_context_t` whose `frame` handle is produced by the WCS plug-in and mediated by the kernel (see ADR-pending, §15 DEP note). The plug-in calls the WCS vtable's `transform_points` through a kernel-provided callback — no AST include/link, graceful NaN on NULL context, mockable for testing. If `coordinates` is NULL, source stats degrade to channel-space (no velocity/W20).
+**AST decoupling** (`GetSourceStats`): Legacy directly calls `astTranN` (hard link-time dep). Refactored receives an `idv_coordinate_context_t` whose `frame` handle is produced by the WCS plug-in and mediated by the kernel. The plug-in calls the WCS vtable's `transform_points` through a kernel-provided callback — no AST include/link, graceful NaN on NULL context, mockable for testing. If `coordinates` is NULL, source stats degrade to channel-space (no velocity/W20).
 
 ---
 
@@ -309,12 +309,12 @@ All inputs are `@borrowed`. All `out_stats`/`out_zscale`/`out_values`/`out_info`
 | Legacy Behaviour | v2 Status Code |
 |---|---|
 | Crop/param out of bounds, NULL ptr, bin_count==0, percentile OOB | `IDV_STATUS_INVALID_ARGUMENT` (-1) |
-| `struct_size` too small (version mismatch) | `IDV_STATUS_VERSION_MISMATCH` (-6) |
-| `malloc`/`new` NULL (crash) | `IDV_STATUS_OUT_OF_MEMORY` (-2) |
-| Unsupported scalar type | `IDV_STATUS_NOT_SUPPORTED` (-3) |
+| `struct_size` too small (version mismatch) | `IDV_STATUS_VERSION_MISMATCH` (-7) |
+| `malloc`/`new` NULL (crash) | `IDV_STATUS_OUT_OF_MEMORY` (-3) |
+| Unsupported scalar type | `IDV_STATUS_UNSUPPORTED` (-5) |
 | Cancellation token signalled | `IDV_STATUS_CANCELLED` (1) |
-| All values NaN (garbage stats) | `IDV_STATUS_PRECONDITION_FAILED` (-7) (fields=NaN) |
-| Double-release of buffer handle | `IDV_STATUS_PRECONDITION_FAILED` (-7) |
+| All values NaN (garbage stats) | `IDV_STATUS_PRECONDITION_FAILED` (-6) (fields=NaN) |
+| Double-release of buffer handle | `IDV_STATUS_PRECONDITION_FAILED` (-6) |
 
 **Principles:** No exceptions across ABI. Validate early, fail fast. No partial results. Deterministic NaN. Idempotent release. Logging via `svc->log`.
 
@@ -392,7 +392,7 @@ Conformance tests run without Unity/SteamVR via `dlopen`/`LoadLibrary`. CI: Wind
 |---|---|---|
 | v2 ABI contract (vtables, status codes, buffer model) | ST1 | Received |
 | `idv_host_services_t` logging API | ST1 | Awaited (using `fprintf(stderr)`) |
-| Kernel-mediated WCS coordinate transform (ADR-pending: handle portability — see FitsReader/AstTool #3) | ST1 | Awaited (nullable `coordinates` allows deferral; degrades to channel-space stats) |
+| Kernel-mediated WCS coordinate transform | ST1 | Awaited (nullable `coordinates` allows deferral; degrades to channel-space stats) |
 | `idv_cancellation_token_t` polling API | ST1 | Awaited (additive) |
 | Conformance test harness / CI loader | ST1 | Awaited |
 | C# interop layer update | ST3 | Not started |

@@ -120,12 +120,12 @@ FITS headers define axes in **NAXIS order: axis 1 (RA), axis 2 (Dec), axis 3 (fr
 | Buffer row-major: RA-first (X varies fastest) | FITS axis 1 (RA) is fastest | Transpose to Z-major | `Texture3D[z][y][x]` in GPU |
 
 **Implementation detail:**
-The transpose happens at the C# upload boundary in `VolumeTextureManager.UploadVolumeBuffer(idv_buffer_info_t info, byte[] buffer)`. ST2's `idv_buffer_info_t` must declare the stride or axis order explicitly so ST3 can detect when a transpose is needed.
+The transpose happens at the C# upload boundary in `VolumeTextureManager.UploadVolumeBuffer(idv_buffer_info_t info, byte[] buffer)`. ST2's `idv_buffer_info_t` does not need a new shared `axis_order` field for ABI v2. Instead, ST2 should document the canonical packing it returns and keep any renderer-specific transpose logic on the ST3 side.
 
 **ST2 commitment needed:**
-- Declare in the ABI v2 spec whether `idv_buffer_info_t` includes an `axis_order` field or whether buffers are guaranteed to be in a canonical order.
+- Declare in the handoff contract whether ST2 guarantees a canonical packing order for volume buffers.
 - If canonical: confirm it's **Z-major (frequency varies fastest)** so ST3 uploads without transposition.
-- If not canonical: add `axis_order: enum { XYZ, XZY, YXZ, YZX, ZXY, ZYX }` to `idv_buffer_info_t` so ST3 can detect and transpose as needed.
+- If not canonical: keep the packing metadata in the plug-in-specific response contract or capability metadata, not in the shared `idv_buffer_info_t` ABI struct.
 
 ---
 
@@ -144,7 +144,7 @@ The transpose happens at the C# upload boundary in `VolumeTextureManager.UploadV
 
 ST3 requires ST2 to **pack the buffer before handoff** — remove padding, reorder as needed, deliver contiguous bytes.
 
-The tightly-packed constraint must be documented in the ABI v2 `idv_buffer_info_t` schema:
+The tightly-packed constraint should be documented in the ST2/ST3 handoff contract, not by extending the shared ABI v2 `idv_buffer_info_t` schema:
 
 ```
 idv_buffer_info_t {
@@ -359,7 +359,7 @@ This is a **ST3 shader concern**, not a data-handoff concern. Masks are delivere
 |---|---|
 | **Q1: Formats** | Volume: RFloat (primary) or RHalf. Mask: R8. No others. |
 | **Q2: Scalar types** | Accept float, half, uint8 directly. Require ST2 to convert int16/int32/double/complex. |
-| **Q3: Axis order** | ZYX (Z-major). Require ST2 to specify axis order in `idv_buffer_info_t` or guarantee Z-major. |
+| **Q3: Axis order** | ZYX (Z-major). Require ST2 to guarantee Z-major in the handoff contract or provide packing metadata outside the shared ABI struct. |
 | **Q4: Stride** | Tightly packed only. No stride, no padding. ST2 must pack before delivery. |
 | **Q5: Budgets** | 368 MB per cube; 4 GB system. Max 2048 per axis. ST2 must downsample to fit. |
 | **Q6: Downsampling** | ST2 delivers renderer-ready buffer. ST3 uploads as-is; no post-processing. |
@@ -370,42 +370,13 @@ This is a **ST3 shader concern**, not a data-handoff concern. Masks are delivere
 
 ## Interface Contract (ST3 Proposed Addition to ABI v2)
 
-This is a companion to Sub-team 2's `idv_buffer_info_t` struct. ST3 requests the following clarification in the ABI v2 spec:
+This is a companion to Sub-team 2's buffer handoff contract. ST3 requests the following clarification in the handoff spec:
 
 ```csharp
-/// <summary>
-/// Axis ordering hint for the buffer. Required if ST2 does not guarantee
-/// Z-major (frequency-fastest) order. Allows ST3 to detect and transpose
-/// if needed.
-/// </summary>
-public enum idv_axis_order_t
-{
-    ZYX = 0,  // Z varies fastest (ST3 default; no transpose needed)
-    ZXY,
-    YZX,
-    YXZ,
-    XZY,
-    XYZ       // X varies fastest; ST3 must transpose
-}
-
-/// <summary>
-/// Buffer metadata passed from ST2 data plug-in to ST3 rendering engine.
-/// </summary>
-public struct idv_buffer_info_t
-{
-    public idv_scalar_type_t scalar_type;     // RFloat, RHalf, R8, etc.
-    public int axis_count;                    // 3 for 3D cubes
-    public int axis_lengths[3];               // [width, height, depth]
-    public int byte_length;                   // Must equal product of lengths * sizeof(scalar_type)
-    public const void* data;                  // Contiguous bytes, no padding
-    
-    // NEW (optional, for future-proofing):
-    public idv_axis_order_t axis_order;       // Declare axis ordering; defaults to ZYX
-    public const char* downsampling_rationale; // Human-readable: "original 4096x4096x2048, downsampled 2x to fit budget"
-}
+The shared buffer ABI already carries shape and scalar metadata. If ST3 needs packing guarantees, they should be expressed in the plug-in response contract or capability notes rather than by extending `idv_buffer_info_t`.
 ```
 
-This addition is **backward-compatible**: existing code that doesn't set `axis_order` defaults to ZYX (the current assumption). New code can set it explicitly.
+This clarification keeps the shared ABI stable and avoids pushing renderer-specific assumptions into the kernel-facing buffer struct.
 
 ---
 
@@ -429,7 +400,7 @@ This addition is **backward-compatible**: existing code that doesn't set `axis_o
 
 3. **Testability:** "We can validate buffer layout (contiguous, correct size, correct axis order) at the upload boundary with zero GPU cost. Missing axis-order hints are caught early."
 
-4. **Extensibility:** "Adding axis-order and downsampling-rationale hints to `idv_buffer_info_t` is backwards-compatible and allows future brick-streaming or LOD extensions without breaking existing callers."
+4. **Extensibility:** "If future brick-streaming or LOD work needs packing metadata, define a separate capability-specific metadata contract rather than extending `idv_buffer_info_t`."
 
 5. **Maintainability:** "Tightly-packing buffers and standardizing on Z-major order reduces the number of code paths in `VolumeTextureManager` and aligns with SOLID (SRP, OCP) — rendering doesn't duplicate downsampling or normalization logic."
 
@@ -441,7 +412,7 @@ This document was co-authored with Claude (Anthropic, Claude Haiku 4.5):
 
 - **Requirements elicitation:** Claude extracted texture handoff questions from Sub-team 2's one-pager and cross-referenced against EPIC brief §6.3 and ST5's architecture documents (interfaces, domain design, refactoring proposal).
 - **Answer drafting:** Claude produced initial answers grounded in FITS/astronomy domain knowledge, Unity texture APIs, and GPU memory constraints.
-- **Interface design:** Claude sketched the proposed ABI v2 additions (axis_order, downsampling_rationale) and justified backwards compatibility.
+- **Interface design:** Claude sketched the handoff contract and justified keeping packing metadata out of the shared ABI.
 - **Table generation & formatting:** Claude structured tables for formats, scalar types, dimension limits, and assumptions.
 - **Defence framing:** Claude suggested four interview talking points (memory efficiency, shader simplicity, testability, extensibility) tied to SOLID and ISO/IEC 25010 maintainability.
 

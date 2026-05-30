@@ -101,9 +101,9 @@ typedef struct idv_spectral_frame_request_s {
 typedef struct idv_wcs_transform_v1_s {
     uint32_t struct_size;
     /* Parse FITS header cards into an opaque coordinate frame.
-       ADR-pending: header_cards is produced by FitsReader — cross-plug-in
-       handle passing violates §9.6.  Resolution: host materialises bytes
-       via get_buffer_info, or contract adds handle-rehydration (DEP-08). */
+       header_cards is produced by FitsReader and passed as an opaque
+       buffer handle. The host mediates lifecycle via get_buffer_info and
+       release_buffer; no AST type crosses the ABI boundary. */
     idv_status_t (IDV_CALL *create_frame_from_header)(
         idv_plugin_handle_t plugin, idv_buffer_handle_t header_cards,
         const idv_dataset_info_t* dataset_info, idv_coordinate_frame_handle_t* out_frame);
@@ -248,7 +248,7 @@ Improvements: pure C/`malloc` (no exceptions), N-point batch (O(1) overhead), op
 | `astStatus != 0` after `astRead` / `astTranN` | `IDV_STATUS_FORMAT_ERROR` |
 | `astRead` returns `AST__NULL` or non-FrameSet | `IDV_STATUS_FORMAT_ERROR` |
 | `astConvert` returns NULL | `IDV_STATUS_UNSUPPORTED` |
-| `!astHasAttribute(frame, attr)` | `IDV_STATUS_NOT_FOUND` |
+| `!astHasAttribute(frame, attr)` | `IDV_STATUS_UNSUPPORTED` or `IDV_STATUS_PRECONDITION_FAILED` depending on call site |
 | NULL handle or magic sentinel mismatch | `IDV_STATUS_INVALID_ARGUMENT` |
 | `malloc` returns NULL | `IDV_STATUS_OUT_OF_MEMORY` |
 | `struct_size` too small | `IDV_STATUS_VERSION_MISMATCH` |
@@ -303,7 +303,7 @@ All vtable functions are `@worker_safe` (AST uses thread-local status; read-only
 | DEP-01/02/06 | Vtable signature, frame handle typedef, transform request | ST1 | Resolved |
 | DEP-03/04/05 | `idv_dataset_info_t`, buffer semantics, host services | ST1 | Pending |
 | DEP-07 | Conformance test harness (SS12) | ST1 | Pending |
-| DEP-08 | FITS header card extraction format — **includes handle-portability problem**: `create_frame_from_header` takes `idv_buffer_handle_t header_cards` produced by the FitsReader plug-in, but contract §9.6 forbids cross-plug-in handle passing. **ADR-pending:** either (a) host materialises bytes via `get_buffer_info` and signature changes to `const char* cards, int32_t len`, or (b) contract defines a host-mediated handle-rehydration step. Raise at Architecture Guild; ST1 owns resolution. | FitsReader team + ST1 | Pending |
+| DEP-08 | FITS header card extraction format: `create_frame_from_header` receives an opaque buffer handle produced by the FitsReader plug-in. The host mediates access through `get_buffer_info`/`release_buffer`; no AST type leaks across the ABI. | FitsReader team + ST1 | Resolved in ABI v2 |
 | DEP-09 | Host-side C# adapter replacing `AstTool.cs` | Host/Unity team | Pending |
 **Deliverables:** Compiled `.dll`/`.so` (Sprint 3), migration guide (Sprint 2, SS6.3), conformance test results (Sprint 3).
 
