@@ -1,19 +1,12 @@
-# ST2 Sub-team Requirements Document: Data I/O and FITS/WCS Plug-ins
+# ST2 Requirements Document
 
-**Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
-**Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.0 | **Date:** 30 May 2026 | **Status:** Final
-**Reference standards:** SWEBOK v4 Ch.1 (Software Requirements); ISO/IEC 25010:2023 (Maintainability); iDaVIE Plug-in ABI Contract (ST1)
-
----
-
-## 1. Purpose and Scope (SWEBOK §1 Fundamentals, §4 Specification)
+## 1. Purpose and Scope (SWEBOK Sec. 1 Fundamentals, Sec. 4 Specification)
 
 This document elicits, classifies and prioritises the requirements for the iDaVIE **data plumbing** — FITS read/write, WCS coordinate transforms, statistics, downsampling and source-finding — recast from the monolithic `idavie_native` DLL into independently loadable micro-kernel plug-ins behind ABI Contract. It is the requirements baseline for the three ST2 plug-in design documents (FitsReader, AstTool/WCS, DataAnalysis); it states *what* and *why*, the design docs state *how*.
 
-**Scope boundary (system vs. software requirements, SWEBOK §1.9; derived requirements, §1.10):** architecturally significant *system* requirements (the kernel boundary, layer rule, plug-in ABI) are owned by ST1. This document records the **component-level** requirements ST2 derives from them, plus the maintainability NFRs translated into **testable architectural drivers** (LO2). Rendering, interaction and persistence concerns are out of scope and reach ST2 only as declared interface contracts.
+**Scope boundary (system vs. software requirements, SWEBOK Sec. 1.9; derived requirements, Sec. 1.10):** architecturally significant *system* requirements (the kernel boundary, layer rule, plug-in ABI) are owned by ST1. This document records the **component-level** requirements ST2 derives from them, plus the maintainability NFRs translated into **testable architectural drivers** (LO2). Rendering, interaction and persistence concerns are out of scope and reach ST2 only as declared interface contracts.
 
-## 2. Stakeholders and Requirement Sources (Elicitation — SWEBOK §2; §2.1 Requirements Sources)
+## 2. Stakeholders and Requirement Sources (Elicitation — SWEBOK Sec. 2; Sec. 2.1 Requirements Sources)
 
 | Stakeholder | Interest | Elicitation source |
 |---|---|---|
@@ -21,11 +14,11 @@ This document elicits, classifies and prioritises the requirements for the iDaVI
 | Astronomers (MeerKAT/MUSE) | Correct FITS/WCS; large-cube performance | Legacy behaviour; FITS/WCS standards |
 | ST1 (Architecture) | ABI conformance; layer rule; no cycles | ABI Contract; Architecture Guild |
 | ST3/ST4 (Render/Interaction) | Texture scalar types; downsampled buffers; axis order | Cross-sub-team state contracts |
-| Quality Guild | CK/ISO 25010 thresholds met | Assignment §7; CI dashboard |
+| Quality Guild | CK/ISO 25010 thresholds met | Assignment Sec. 7; CI dashboard |
 
 **Sources of record:** legacy source (`fits_reader.cpp` ~968 LoC, `ast_tool.cpp` 478 LoC, `data_analysis_tool.cpp` ~1050 LoC, `cdl_zscale.cc`); FITS standard, Calabretta & Greisen (2002), Greisen et al. (2006); ISO/IEC 25010:2023; ABI Contract.
 
-## 3. Current-Behaviour Baseline (documented from published descriptions — §6.2 RE)
+## 3. Current-Behaviour Baseline (documented from published descriptions — Sec. 6.2 RE)
 
 | Legacy unit | Behaviour today | Maintainability deficiency (as-is) |
 |---|---|---|
@@ -33,7 +26,7 @@ This document elicits, classifies and prioritises the requirements for the iDaVI
 | AstTool (WCS) | FITS→AST frames; pixel↔world; spectral; format/distance | WMC≈32, CBO 8; C++ exceptions & raw `AstFrameSet*` cross ABI; single-point O(N) transforms |
 | DataAnalysis | Stats, downsampling, source-finding, z-scale | One DLL, 3 unrelated domains (WMC 16); `astTranN` hard-linked; `delete[](void*)` UB; OMP data races |
 
-## 4. Functional Requirements (SWEBOK §1.4 Functional Requirements; §1.2 Categories)
+## 4. Functional Requirements (SWEBOK Sec. 1.4 Functional Requirements; Sec. 1.2 Categories)
 
 The data layer MUST provide the following capability groups, stated as observable behaviour independent of the realising design (no ABI identifiers or vtable detail here). These groups are the **authoritative** functional baseline; the design documents elaborate each into per-function requirements and conformance tests that trace *back* to the IDs below.
 
@@ -47,9 +40,9 @@ The data layer MUST provide the following capability groups, stated as observabl
 | FR-SRCF | Source finding: label sources within a mask volume; per-source voxel count, centroid, flux, peak, spectral profile, W20, velocity |
 | FR-GEN | Behaviour preservation: every capability reproduces the observable result of its legacy function (corrective refactoring only — no functional regression) |
 
-## 5. Non-Functional Requirements as Testable Architectural Drivers (LO2 core; SWEBOK §1.5 Nonfunctional Requirements, §1.7 Quality of Service Constraints, §4.3 Acceptance Criteria-Based Specification)
+## 5. Non-Functional Requirements as Testable Architectural Drivers (LO2 core; SWEBOK Sec. 1.5 Nonfunctional Requirements, Sec. 1.7 Quality of Service Constraints, Sec. 4.3 Acceptance Criteria-Based Specification)
 
-Each ISO/IEC 25010:2023 maintainability sub-characteristic is translated into a measurable driver with a fit criterion and a verification method. Thresholds are the assignment §7 CK suite and ISO metric families.
+Each ISO/IEC 25010:2023 maintainability sub-characteristic is translated into a measurable driver with a fit criterion and a verification method. Thresholds are the assignment Sec. 7 CK suite and ISO metric families.
 
 | ID | Sub-char. | Requirement (architectural driver) | Fit criterion (measurable) | Verification |
 |---|---|---|---|---|
@@ -66,7 +59,7 @@ Each ISO/IEC 25010:2023 maintainability sub-characteristic is translated into a 
 | NFR-TST-2 | Testability | High covered, mockable logic | ≥ 70% domain branch/line (≥ 90% targeted); coordinate context mockable/nullable | Coverage gate |
 | NFR-PERF-1 | (Support) | Performance not regressed by refactor | 256³ within 2× raw CFITSIO; stats 1024³ ≤ 2s/4-core; downsample 2048³÷4 ≤ 5s | Google Benchmark |
 
-## 6. Future / Roadmap Requirements Catalogue (assignment §6.2 RE; prioritised per SWEBOK §7.2)
+## 6. Future / Roadmap Requirements Catalogue (assignment Sec. 6.2 RE; prioritised per SWEBOK Sec. 7.2)
 
 | ID | Requirement | Priority |
 |---|---|---|
@@ -77,19 +70,15 @@ Each ISO/IEC 25010:2023 maintainability sub-characteristic is translated into a 
 | FUT-5 | VOTable + TIFF as additional data-format plug-ins | Could |
 | FUT-6 | Third-party source-finder (e.g. SoFiA-2) as drop-in plug-in | Could |
 
-## 7. Constraints and Assumptions (SWEBOK §1.6 Technology Constraints)
+## 7. Constraints and Assumptions (SWEBOK Sec. 1.6 Technology Constraints)
 
-**Constraints:** (C1) conform to ABI Contract; (C2) no C++ types/exceptions across the ABI; (C3) domain code MUST NOT transitively depend on `UnityEngine`/SteamVR (§4.2.3); (C4) plug-in ABI semantically versioned and ABI-stable within a major version (§4.2.5); (C5) no circular dependencies (fail condition, §4.2.2); (C6) every public API boundary expressed as an interface and covered by at least one test double (§4.2.4). **Assumptions:** ST1 freezes `idavie_plugin.h`, `idv_host_services_t`, buffer model and the conformance harness; cross-plug-in handle passing will be resolved by ST1 (see open issue DEP-08).
+**Constraints:** (C1) conform to ABI Contract; (C2) no C++ types/exceptions across the ABI; (C3) domain code MUST NOT transitively depend on `UnityEngine`/SteamVR (Sec. 4.2.3); (C4) plug-in ABI semantically versioned and ABI-stable within a major version (Sec. 4.2.5); (C5) no circular dependencies (fail condition, Sec. 4.2.2); (C6) every public API boundary expressed as an interface and covered by at least one test double (Sec. 4.2.4). **Assumptions:** ST1 freezes `idavie_plugin.h`, `idv_host_services_t`, buffer model and the conformance harness; cross-plug-in handle passing will be resolved by ST1 (see open issue DEP-08).
 
-## 8. Open Requirements Issues (SWEBOK §3.4 Addressing Conflict in Requirements)
+## 8. Open Requirements Issues (SWEBOK Sec. 3.4 Addressing Conflict in Requirements)
 
-- **DEP-08 (cross-plug-in data dependency):** WCS frame creation and per-source statistics both need data produced by another plug-in, which the contract forbids passing directly (clause §9.6). Resolution — host materialises the bytes, or the contract adds a handle-rehydration step — is owned by the Architecture Guild and tracked in the integration risk register. (Affected functions: `create_frame_from_header`, `compute_source_stats`.)
+- **DEP-08 (cross-plug-in data dependency):** WCS frame creation and per-source statistics both need data produced by another plug-in, which the contract forbids passing directly (clause Sec. 9.6). Resolution — host materialises the bytes, or the contract adds a handle-rehydration step — is owned by the Architecture Guild and tracked in the integration risk register. (Affected functions: `create_frame_from_header`, `compute_source_stats`.)
 - **No-data status code:** the contract lacks a distinct status for the "no valid data" (all-NaN) case, which currently degrades to a generic precondition failure; a dedicated code is requested from ST1. (Proposed: `IDV_STATUS_NO_DATA`, minor version bump.)
 
-## 9. Validation and Traceability (SWEBOK §5 Validation, §7.3 Requirements Tracing)
+## 9. Validation and Traceability (SWEBOK Sec. 5 Validation, Sec. 7.3 Requirements Tracing)
 
-**Validation:** requirements reviewed at the Architecture Guild and Sprint reviews; NFR fit criteria validated by the CI metric dashboard; FRs validated by conformance, round-trip/parity and property-based tests. **Traceability chain (maintained in each design doc §13):** functional requirement group (this doc §4) and ISO 25010 sub-characteristic → NFR driver (this doc §5) → architectural decision/module → per-function FR + vtable function (design doc) → conformance test ID. Design docs reference *up* to this baseline; this document does not depend on them. Requirements are versioned with the document; changes flow through the same review.
-
----
-
-*Document owner: Sub-team 2 (Apaties IV, Team Beta). Review: ST1 Integration Lead, Quality Guild. SWEBOK v4 Ch.1 (Software Requirements); ISO/IEC 25010:2023 §4.2.6.*
+**Validation:** requirements reviewed at the Architecture Guild and Sprint reviews; NFR fit criteria validated by the CI metric dashboard; FRs validated by conformance, round-trip/parity and property-based tests. **Traceability chain (maintained in each design doc Sec. 13):** functional requirement group (this doc Sec. 4) and ISO 25010 sub-characteristic → NFR driver (this doc Sec. 5) → architectural decision/module → per-function FR + vtable function (design doc) → conformance test ID. Design docs reference *up* to this baseline; this document does not depend on them. Requirements are versioned with the document; changes flow through the same review.
