@@ -2,15 +2,16 @@
 
 **Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
 **Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.0 | **Date:** 30 May 2026 | **Status:** Final
+**Version:** 1.1 | **Date:** 31 May 2026 | **Status:** Final
+**Role:** Detailed appendix to the [ST2 Design Document](ST2_Design_Document.md) (Sec. 3.1); requirements baseline in the [ST2 Requirements Document](ST2_Requirements_Document.md). Status codes, error model, ownership and threading classifications are the iDaVIE Plug-in ABI Contract's (ST1); this document applies them.
 
 ## 1. Overview
 
-Refactors legacy `FitsReader` (`fits_reader.cpp` ~968 LoC, `.h` ~251, `FitsReader.cs` ~731 with 40+ DllImports) into a micro-kernel plug-in (ABI Contract v2.0.0). Exposes `FITS_IO` and `FITS_EXTENSIONS` via C ABI vtables. Resolves coupling, testability, modifiability, hot-reload, and portability problems of the monolithic `idavie_native` DLL.
+Refactors legacy `FitsReader` (`fits_reader.cpp` ~968 LoC, `.h` ~251, `FitsReader.cs` ~731 with 40+ DllImports) into a micro-kernel plug-in (iDaVIE Plug-in ABI Contract, ST1). Exposes `FITS_IO` and `FITS_EXTENSIONS` via C ABI vtables. Resolves coupling, testability, modifiability, hot-reload, and portability problems of the monolithic `idavie_native` DLL.
 
 ## 2. Traceability to Assignment Brief
 
-ISO/IEC 25010:2023 maintainability (SWEBOK v4 Ch.3): **Modularity** -- standalone library, two capabilities, SRP modules (SS3.1.4--5). **Analysability** -- structured errors, host logging, traceable deps. **Modifiability** -- CFITSIO behind adapter (SS3.1.7), strategy pattern, `struct_size` guards. **Testability** -- no Unity deps, vtable via `dlopen`. **Reusability** -- adapter/header bridge reusable (SS3.1.6).
+ISO/IEC 25010:2023 maintainability (NFR drivers: ST2 Requirements Document Sec. 5; SWEBOK v4 Ch.3 design principles cited inline): **Modularity** -- standalone library, two capabilities, SRP modules (Sec. 3.1.4--5). **Analysability** -- structured errors, host logging, traceable deps. **Modifiability** -- CFITSIO behind adapter (Sec. 3.1.7), strategy pattern, `struct_size` guards. **Testability** -- no Unity deps, vtable via `dlopen`. **Reusability** -- adapter/header bridge reusable (Sec. 3.1.6).
 
 ## 3. Requirements
 
@@ -252,7 +253,7 @@ ABI rules: all structs begin with `uint32_t struct_size`; no C++ types; fixed-wi
 
 ## 7. Design Principles and Patterns
 
-**SRP (SS3.1.3--4):** 10 modules averaging WMC=5.1, CBO=1.9, LCOM~0.08, RFC~7.4 (legacy: 36/8+/0.78/52). **Adapter (SS3.2.2):** `cfitsio_adapter.c` wraps all CFITSIO; replacing it requires changes only here. **Facade:** vtable modules validate and delegate; internals can change without ABI impact. **Strategy:** `region_reader.c` dispatches chunked vs contiguous reads; future strategies plug in transparently. **Information Expert:** each module owns its data (`cfitsio_adapter`=`fitsfile*`, `header_bridge`=spectral type table, `buffer_pool`=allocation registry). **Protected Variations (SS3.1.5):** CFITSIO instability encapsulated behind stable adapter. **Uniformity (SS3.1.9):** all vtable functions share the same parameter/return pattern.
+**SRP (Sec. 3.1.3--4):** 10 modules averaging WMC=5.1, CBO=1.9, LCOM~0.08, RFC~7.4 (legacy: 36/8+/0.78/52). **Adapter (Sec. 3.2.2):** `cfitsio_adapter.c` wraps all CFITSIO; replacing it requires changes only here. **Facade:** vtable modules validate and delegate; internals can change without ABI impact. **Strategy:** `region_reader.c` dispatches chunked vs contiguous reads; future strategies plug in transparently. **Information Expert:** each module owns its data (`cfitsio_adapter`=`fitsfile*`, `header_bridge`=spectral type table, `buffer_pool`=allocation registry). **Protected Variations (Sec. 3.1.5):** CFITSIO instability encapsulated behind stable adapter. **Uniformity (Sec. 3.1.9):** all vtable functions share the same parameter/return pattern.
 
 ## 8. Worked Refactoring Example
 
@@ -308,7 +309,7 @@ Leak fixed, heap churn eliminated, CFITSIO confined to adapter, cancellation add
 
 `error_map.c` maps CFITSIO codes via `cfitsio_status_to_idv(int)`: 0=`OK`; 104,202=`NOT_FOUND`; 105--110=`IO_ERROR`; 112=`PRECONDITION_FAILED`; 113=`OUT_OF_MEMORY`; 114--115=`INVALID_ARGUMENT`; 211--264=`FORMAT_ERROR`; 301--323=`INVALID_ARGUMENT`; all other=`IO_ERROR`. Errors logged via `svc->log` with CFITSIO code. All functions validate arguments first and provide the strong error guarantee (outputs unmodified, no leaks on failure).
 
-**Thread-local `idv_error_info_t` (contract §4.2):** Every non-OK return path populates a thread-local `idv_error_info_t` struct (`status`, `message` UTF-8, `source_file`, `source_line`) before returning. The host retrieves this via `idv_plugin_last_error(plugin, &err)`. Implementation is shared across all three ST2 plug-ins via a common `error_state.c` module (`set_last_error(status, fmt, ...)` / `get_last_error(out)`).
+**Thread-local `idv_error_info_t` (contract Sec. 4.2):** Every non-OK return path populates the thread-local `idv_error_info_t` (`struct_size`, `status`, `plugin_specific`, `category` UTF-8, `message` UTF-8, `source_location`) before returning. The host retrieves the most-recent error via `idv_plugin_last_error(plugin)`, which returns a pointer valid until the next call into the same plug-in on the same thread. Implementation is shared across the ST2 plug-ins via a common `error_state.c` module.
 
 ## 11. Threading Model
 
@@ -316,7 +317,7 @@ Leak fixed, heap churn eliminated, CFITSIO confined to adapter, cancellation add
 
 ## 12. Test Strategy
 
-Unit (per-module, Google Test), integration (full vtable sequences, synthetic FITS), conformance (SS12 8 categories, ST1 harness), fuzz (libFuzzer/AFL + ASan), performance (256^3/512^3 vs raw CFITSIO, Google Benchmark). CI: GitHub Actions (MSVC/GCC 12+/Clang 15+), sanitisers on Linux, 90% coverage. Corpus: synthetic (f32/i16/2D/multi-ext/spectral/table/empty) + real (MeerKAT, MUSE).
+Unit (per-module, Google Test), integration (full vtable sequences, synthetic FITS), conformance (Sec. 12 8 categories, ST1 harness), fuzz (libFuzzer/AFL + ASan), performance (256^3/512^3 vs raw CFITSIO, Google Benchmark). CI: GitHub Actions (MSVC/GCC 12+/Clang 15+), sanitisers on Linux, 90% coverage. Corpus: synthetic (f32/i16/2D/multi-ext/spectral/table/empty) + real (MeerKAT, MUSE).
 
 ## 13. Traceability Matrix
 
@@ -346,9 +347,9 @@ Unit (per-module, Google Test), integration (full vtable sequences, synthetic FI
 |---|---|---|---|
 | D-1/2 | ST1->ST2 | Final `idavie_plugin.h` + `idv_host_services_t` layout | Yes |
 | D-3 | ST1->ST2 | Conformance test harness | Yes |
-| D-6/7 | ST3->ST2 | Texture scalar types; axis ordering (ZYX/XYZ) | Yes/Partial |
+| D-6/7 | ST3<->ST2 | Texture handoff agreed (ST3 response): `read_region_f32` output is RFloat-ready; renderer expects Z-major, tightly-packed, contiguous buffers; `int16`/`int32` typed reads normalised to float before texture handoff; <=2048 voxels/axis. See Design Doc D5/D6. | Resolved |
 | P-1/3/5 | ST2->Others | Contract feedback; buffer metadata; reference implementation | -- |
 
 ---
 
-*Owner: ST2 (Apaties IV, Team Beta). SWEBOK v4 Ch.3; ISO/IEC 25010:2023 SS4.2.6.*
+*Owner: ST2 (Apaties IV, Team Beta). SWEBOK v4 Ch.3; ISO/IEC 25010:2023 Sec. 4.2.6.*

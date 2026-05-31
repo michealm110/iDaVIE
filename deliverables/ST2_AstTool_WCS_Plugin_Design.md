@@ -2,14 +2,15 @@
 
 **Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
 **Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.0 | **Date:** 30 May 2026 | **Status:** Complete for Sprint 2 review
+**Version:** 1.1 | **Date:** 31 May 2026 | **Status:** Final
 **SWEBOK Reference:** SWEBOK v4, Chapter 3 -- Software Design
 **Quality Model:** ISO/IEC 25010:2023 -- Maintainability
+**Role:** Detailed appendix to the [ST2 Design Document](ST2_Design_Document.md) (Sec. 3.2); requirements baseline in the [ST2 Requirements Document](ST2_Requirements_Document.md). Status codes, error model, ownership and threading classifications are the ABI Contract's (ST1).
 
 ---
 
 ## 1. Overview
-This document specifies the design for refactoring the legacy `AstTool` native code (in the monolithic `idavie_native` DLL) into a micro-kernel plug-in conforming to iDaVIE Plug-in ABI Contract v2.0.0. The plug-in registers `WCS_TRANSFORM` (ID `0x57435320`) and wraps Starlink AST for FITS header parsing, bidirectional pixel/world transforms, spectral frame support, coordinate formatting, distance computation, and attribute queries. It replaces `ast_tool.cpp` (478 lines), `ast_tool.h`, and `AstTool.cs`. **ADR-006:** MUST NOT depend on CFITSIO, Unity, or compute statistics; MUST NOT leak AST pointers; MUST be independently loadable.
+This document specifies the design for refactoring the legacy `AstTool` native code (in the monolithic `idavie_native` DLL) into a micro-kernel plug-in conforming to the iDaVIE Plug-in ABI Contract (ST1). The plug-in registers `WCS_TRANSFORM` (ID `0x57435320`) and wraps Starlink AST for FITS header parsing, bidirectional pixel/world transforms, spectral frame support, coordinate formatting, distance computation, and attribute queries. It replaces `ast_tool.cpp` (477 lines), `ast_tool.h`, and `AstTool.cs`. **ADR-006:** MUST NOT depend on CFITSIO, Unity, or compute statistics; MUST NOT leak AST pointers; MUST be independently loadable.
 
 ## 2. Traceability to Assignment Brief
 **ISO 25010 Maintainability:** Modularity (independent library, single-responsibility modules), Reusability (only `idavie_plugin.h` + AST), Analysability (no global state, CK metrics quantified), Modifiability (AST behind adapter; `struct_size` versioning), Testability (C ABI tests, published WCS reference values). **SWEBOK v4 Ch.3:** Abstraction (opaque handles), Separation of Concerns (six modules), Encapsulation (AST types never cross ABI), Coupling minimisation (CBO 8->2), Cohesion maximisation (LCOM 0.74->0.05), Uniformity (`(plugin,handle,request,out)->idv_status_t`), Completeness (all legacy functions mapped).
@@ -29,7 +30,7 @@ This document specifies the design for refactoring the legacy `AstTool` native c
 | FR-09 | Set named frame attribute from string value | `SetString()`, `Set()` |
 | FR-10 | Compute angular separation and spectral distance between two points | `Distance1D()`, `Distance2D()` |
 | FR-11 | Destroy coordinate frame handle, releasing all resources | `DeleteObject()` |
-| FR-12 | Manage plug-in-allocated output buffers (query info, release) | Contract SS10 |
+| FR-12 | Manage plug-in-allocated output buffers (query info, release) | Contract Sec. 10 |
 | FR-13 | Normalise world coordinates (e.g. RA wrapping into 0--360) | `Norm()` |
 | FR-14 | Support coordinate spaces: PIXEL, WORLD, SPECTRAL, ALTERNATE_SPECTRAL | Contract enum |
 
@@ -47,7 +48,7 @@ This document specifies the design for refactoring the legacy `AstTool` native c
 | NFR-09 | Error Resilience | No C++ exceptions across ABI boundary; all errors via `idv_status_t` |
 
 ## 4. Current Codebase Analysis
-**God-class:** `ast_tool.cpp` (478 lines) combines all concerns -- creation, transforms, spectral, formatting, attributes, distance, memory -- coupled to AST types, `std::regex`, and Unity marshalling. CK metrics: WMC ~32, CBO 8, LCOM 0.74.
+**God-class:** `ast_tool.cpp` (477 lines) combines all concerns -- creation, transforms, spectral, formatting, attributes, distance, memory -- coupled to AST types, `std::regex`, and Unity marshalling. CK metrics: WMC ~32, CBO 8, LCOM 0.74.
 
 **Top 3 problems:** (1) **Exceptions at ABI boundary** -- `new[]` (`std::bad_alloc`) and `std::regex` (`std::regex_error`) propagate across DLL boundary into Unity CLR (UB). (2) **Raw AST pointer leakage** -- `AstFrameSet*`/`AstFrame*` cross ABI as `IntPtr`, violating ADR-006. (3) **Single-point transform** -- `Transform3D()` transforms one point per call; O(N) P/Invoke overhead in VR. Additional: `astBegin` without `astEnd`, `delete[]` on AST-allocated memory, use-after-free in `SpectralTransform()`, `Clear()` calls `astSet` instead of `astClear`.
 
@@ -255,7 +256,7 @@ Improvements: pure C/`malloc` (no exceptions), N-point batch (O(1) overhead), op
 
 `astClearStatus` called after every failing AST call to prevent sticky accumulation. All allocation via `malloc`/`free`; NCP fix via `strstr`/`memcpy`. No C++ exceptions cross the ABI.
 
-**Thread-local `idv_error_info_t` (contract §4.2):** Every non-OK return path populates a thread-local `idv_error_info_t` struct (`status`, `message` UTF-8, `source_file`, `source_line`) before returning. The host retrieves this via `idv_plugin_last_error(plugin, &err)`. Implementation is shared across all three ST2 plug-ins via a common `error_state.c` module (`set_last_error(status, fmt, ...)` / `get_last_error(out)`).
+**Thread-local `idv_error_info_t` (contract Sec. 4.2):** Every non-OK return path populates the thread-local `idv_error_info_t` (`struct_size`, `status`, `plugin_specific`, `category` UTF-8, `message` UTF-8, `source_location`) before returning. The host retrieves the most-recent error via `idv_plugin_last_error(plugin)`, which returns a pointer valid until the next call into the same plug-in on the same thread. Implementation is shared across the ST2 plug-ins via a common `error_state.c` module.
 
 ## 11. Threading Model
 All vtable functions are `@worker_safe` (AST uses thread-local status; read-only operations on frames are concurrency-safe) **except** `set_attribute` which is `@worker_safe_serialised` (mutates the AST frame; host must ensure exclusive access on shared handles). After creation, frames are immutable for WCS mapping. `destroy_frame` consumes the handle -- no concurrent access permitted.
@@ -295,17 +296,17 @@ All vtable functions are `@worker_safe` (AST uses thread-local status; read-only
 | R-02 | NCP fix incorrect at extreme declinations (near-zero or near-90 `tan(CRVAL2)`) | L/H | Test CRVAL2 = 0.1, 45.0, 89.9; clamp to avoid div-by-zero |
 | R-03 | `struct_size` versioning: host calls uninitialised function pointer on extension | M/M | Zero-init vtable; mandatory `struct_size` check before field access |
 | R-05 | ABI contract types (`idv_dataset_info_t`, `idv_buffer_info_t`) not yet finalised by ST1 | H/M | Use `struct_size` for version tolerance; request early freeze from ST1 |
-| R-07 | Legacy C# callers depend on specific `AstTool.cs` signatures | H/M | Migration guide mapping old P/Invoke to vtable calls (SS6.3) |
+| R-07 | Legacy C# callers depend on specific `AstTool.cs` signatures | H/M | Migration guide mapping old P/Invoke to vtable calls (Sec. 6.3) |
 
 ## 15. Cross-Team Dependencies
 | ID | Dependency | Team/Owner | Status |
 |---|---|---|---|
 | DEP-01/02/06 | Vtable signature, frame handle typedef, transform request | ST1 | Resolved |
 | DEP-03/04/05 | `idv_dataset_info_t`, buffer semantics, host services | ST1 | Pending |
-| DEP-07 | Conformance test harness (SS12) | ST1 | Pending |
+| DEP-07 | Conformance test harness (Sec. 12) | ST1 | Pending |
 | DEP-08 | FITS header card extraction format: `create_frame_from_header` receives an opaque buffer handle produced by the FitsReader plug-in. The host mediates access through `get_buffer_info`/`release_buffer`; no AST type leaks across the ABI. | FitsReader team + ST1 | Resolved in ABI v2 |
 | DEP-09 | Host-side C# adapter replacing `AstTool.cs` | Host/Unity team | Pending |
-**Deliverables:** Compiled `.dll`/`.so` (Sprint 3), migration guide (Sprint 2, SS6.3), conformance test results (Sprint 3).
+**Deliverables:** Compiled `.dll`/`.so` (Sprint 3), migration guide (Sprint 2, Sec. 6.3), conformance test results (Sprint 3).
 
 ---
 

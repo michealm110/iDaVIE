@@ -2,17 +2,18 @@
 
 **Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
 **Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.0 | **Date:** 30 May 2026 | **Status:** Complete
+**Version:** 1.1 | **Date:** 31 May 2026 | **Status:** Final
 **Reference standards:** ISO/IEC 25010:2023, SWEBOK v4 (Ch. 3 Software Design)
-**ABI baseline:** iDaVIE Plug-in ABI Contract v2.0.0 (Sub-team 1)
+**ABI baseline:** iDaVIE Plug-in ABI Contract (Sub-team 1)
+**Role:** Detailed appendix to the [ST2 Design Document](ST2_Design_Document.md) (Sec. 3.3); requirements baseline in the [ST2 Requirements Document](ST2_Requirements_Document.md). Status codes, error model, ownership and threading classifications are the ABI Contract's (ST1).
 
 ---
 
 ## 1. Overview
 
-This document specifies refactoring of the legacy `DataAnalysis` native code from the monolithic `idavie_native` DLL into three independently loadable C/C++ micro-kernel plug-ins conforming to the iDaVIE Plug-in ABI Contract v2.0.0.
+This document specifies refactoring of the legacy `DataAnalysis` native code from the monolithic `idavie_native` DLL into three independently loadable C/C++ micro-kernel plug-ins conforming to the iDaVIE Plug-in ABI Contract (ST1).
 
-**Legacy codebase:** `DataAnalysis.cs` (253 lines, 16 native bindings), `data_analysis_tool.cpp` (1050 lines, statistics + downsampling + source finding + memory management), and `cdl_zscale.cc` (IRAF z-scale algorithm).
+**Legacy codebase:** `DataAnalysis.cs` (253 lines, 16 native bindings), `data_analysis_tool.cpp` (1051 lines, statistics + downsampling + source finding + memory management), and `cdl_zscale.cc` (IRAF z-scale algorithm).
 
 **The Three-Way Split:**
 
@@ -116,7 +117,7 @@ idv_plugin_source_finding   --> kernel host_services (coord transform)  -/-> AST
 
 ### 6.1 Shared Types
 
-Key shared types from the v2 contract: `idv_array_view_t` (struct_size, `@borrowed` data pointer, byte_length, scalar_type, axis_count, axis_lengths/strides arrays up to `IDV_MAX_AXES=8`). `idv_buffer_handle_t` (opaque `void*`). `idv_buffer_info_t` (byte_length, scalar_type, element_count, axis_count, axis_lengths). `idv_status_t` (`int32_t`, contract §4.1): `IDV_STATUS_OK=0`, `IDV_STATUS_CANCELLED=1`; errors are negative: `IDV_STATUS_INVALID_ARGUMENT=-1`, `IDV_STATUS_OUT_OF_MEMORY=-3`, `IDV_STATUS_UNSUPPORTED=-5`, `IDV_STATUS_PRECONDITION_FAILED=-6`, `IDV_STATUS_VERSION_MISMATCH=-7`, `IDV_STATUS_CAPABILITY_CONFLICT=-8`, `IDV_STATUS_THREAD_AFFINITY_ERROR=-9`, `IDV_STATUS_FORMAT_ERROR=-10`, `IDV_STATUS_PLUGIN_INTERNAL_ERROR=-100`. For unsupported scalar/shape cases, use `IDV_STATUS_UNSUPPORTED`; for invalid or double-released handles, use `IDV_STATUS_PRECONDITION_FAILED`; for malformed or incompatible serialized data, use `IDV_STATUS_FORMAT_ERROR`. `idv_cancellation_token_t` and `idv_plugin_handle_t` are nullable opaque `void*` handles.
+Key shared types from the v2 contract: `idv_array_view_t` (struct_size, `@borrowed` data pointer, byte_length, scalar_type, axis_count, axis_lengths/strides arrays up to `IDV_MAX_AXES=8`). `idv_buffer_handle_t` (opaque `void*`). `idv_buffer_info_t` (byte_length, scalar_type, element_count, axis_count, axis_lengths). `idv_status_t` (`int32_t`, contract Sec. 4.1): `IDV_STATUS_OK=0`, `IDV_STATUS_CANCELLED=1`; errors are negative: `IDV_STATUS_INVALID_ARGUMENT=-1`, `IDV_STATUS_OUT_OF_MEMORY=-3`, `IDV_STATUS_UNSUPPORTED=-5`, `IDV_STATUS_PRECONDITION_FAILED=-6`, `IDV_STATUS_VERSION_MISMATCH=-7`, `IDV_STATUS_CAPABILITY_CONFLICT=-8`, `IDV_STATUS_THREAD_AFFINITY_ERROR=-9`, `IDV_STATUS_FORMAT_ERROR=-10`, `IDV_STATUS_PLUGIN_INTERNAL_ERROR=-100`. For unsupported scalar/shape cases, use `IDV_STATUS_UNSUPPORTED`; for invalid or double-released handles, use `IDV_STATUS_PRECONDITION_FAILED`; for malformed or incompatible serialized data, use `IDV_STATUS_FORMAT_ERROR`. `idv_cancellation_token_t` and `idv_plugin_handle_t` are nullable opaque `void*` handles.
 
 ### 6.2 Statistics vtable (`IDV_CAPABILITY_STATISTICS = 0x53544154`)
 
@@ -290,7 +291,7 @@ Improvements: 0-based half-open intervals, self-describing output, extensible st
 
 ## 9. Memory Ownership Model
 
-Annotations: `@borrowed` (call-duration only), `@caller_owned` (caller allocates), `@plugin_owned` (caller must `release_buffer`), `@kernel_owned`.
+Annotations (the contract's three ownership stamps): `@borrowed` (call-duration only), `@caller_owned` (caller allocates), `@plugin_owned` (caller must `release_buffer`).
 
 | Function | Plug-in-owned outputs (must release) |
 |---|---|
@@ -300,7 +301,7 @@ Annotations: `@borrowed` (call-duration only), `@caller_owned` (caller allocates
 | `find_sources` | `out_sources` (idv_source_info_t[]) |
 | `compute_source_stats` | `out_stats->spectral_profile` only (rest is @caller_owned) |
 
-All inputs are `@borrowed`. All `out_stats`/`out_zscale`/`out_values`/`out_info` are `@caller_owned`. Legacy `FreeDataAnalysisMemory` called `delete[] (void*)` (UB) with no registry. The v2 model uses opaque handles, per-plug-in registries, and returns `IDV_STATUS_PRECONDITION_FAILED` on invalid/released handles (contract §12).
+All inputs are `@borrowed`. All `out_stats`/`out_zscale`/`out_values`/`out_info` are `@caller_owned`. Legacy `FreeDataAnalysisMemory` called `delete[] (void*)` (UB) with no registry. The v2 model uses opaque handles, per-plug-in registries, and returns `IDV_STATUS_PRECONDITION_FAILED` on invalid/released handles (contract Sec. 12).
 
 ---
 
@@ -318,7 +319,7 @@ All inputs are `@borrowed`. All `out_stats`/`out_zscale`/`out_values`/`out_info`
 
 **Principles:** No exceptions across ABI. Validate early, fail fast. No partial results. Deterministic NaN. Idempotent release. Logging via `svc->log`.
 
-**Thread-local `idv_error_info_t` (contract §4.2):** Every non-OK return path populates a thread-local `idv_error_info_t` struct (`status`, `message` UTF-8, `source_file`, `source_line`) before returning. The host retrieves this via `idv_plugin_last_error(plugin, &err)`. Implementation is shared across all three ST2 plug-ins via a common `error_state.c` module (`set_last_error(status, fmt, ...)` / `get_last_error(out)`).
+**Thread-local `idv_error_info_t` (contract Sec. 4.2):** Every non-OK return path populates the thread-local `idv_error_info_t` (`struct_size`, `status`, `plugin_specific`, `category` UTF-8, `message` UTF-8, `source_location`) before returning. The host retrieves the most-recent error via `idv_plugin_last_error(plugin)`, which returns a pointer valid until the next call into the same plug-in on the same thread. Implementation is shared across the ST2 plug-ins via a common `error_state.c` module.
 
 ---
 
@@ -382,7 +383,7 @@ Conformance tests run without Unity/SteamVR via `dlopen`/`LoadLibrary`. CI: Wind
 | R-02 | OpenMP unavailable on macOS (Clang default) | Med | Med | Serial fallback when `_OPENMP` undefined; CI tests both paths |
 | R-03 | Coordinate context API not finalised by kernel team | Med | High | Implement without velocity first; `coordinates` is nullable by design |
 | R-04 | Buffer handle exhaustion from unreleased buffers | Low | Med | Watermark warnings; `idv_plugin_shutdown` releases all with warning |
-| R-05 | Struct layout mismatch between C and C# (padding) | Low | High | `#pragma pack(push, 8)` per contract §9.3 (matching C# `StructLayout(Pack=8)`); compile-time `static_assert` on struct sizes and field offsets |
+| R-05 | Struct layout mismatch between C and C# (padding) | Low | High | `#pragma pack(push, 8)` per contract Sec. 9.3 (matching C# `StructLayout(Pack=8)`); compile-time `static_assert` on struct sizes and field offsets |
 
 ---
 
@@ -395,8 +396,8 @@ Conformance tests run without Unity/SteamVR via `dlopen`/`LoadLibrary`. CI: Wind
 | Kernel-mediated WCS coordinate transform | ST1 | Awaited (nullable `coordinates` allows deferral; degrades to channel-space stats) |
 | `idv_cancellation_token_t` polling API | ST1 | Awaited (additive) |
 | Conformance test harness / CI loader | ST1 | Awaited |
-| C# interop layer update | ST3 | Not started |
-| Rendering plug-in (downsampled buffers) | ST4 | Not started |
+| C# interop layer update | ST6 (Desktop GUI / Client Shell) | Not started |
+| Rendering: downsampled buffers must be renderer-ready (ST3 response) — Z-major, tightly packed, normalised to RFloat/RHalf; mask labels in [0,255] (<=254 sources); <=2048/axis, <=368 MB/cube. See Design Doc D5/D6. | ST3 (Rendering) | Agreed |
 
 **Provided:** Three plug-in shared libraries, JSON manifests, conformance test suite.
 
