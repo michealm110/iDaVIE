@@ -14,16 +14,16 @@ This is the index for Sub-team 2's deliverable set. It exists to keep **hard bou
 
 | Deliverable | Document | Spec ref | Budget | Status |
 |---|---|---|---|---|
-| Requirements document | [ST2_Requirements_Document.md](ST2_Requirements_Document.md) | §9.2(1) | 1–2 pp | Final |
-| Sub-team design document | [ST2_Design_Document.md](ST2_Design_Document.md) | §9.2(2) | 5–10 pp | Final |
-| Plug-in design — FitsReader *(appendix)* | [ST2_FitsReader_Plugin_Design.md](ST2_FitsReader_Plugin_Design.md) | §6.2 | — | Final |
-| Plug-in design — AstTool/WCS *(appendix)* | [ST2_AstTool_WCS_Plugin_Design.md](ST2_AstTool_WCS_Plugin_Design.md) | §6.2 | — | Final |
-| Plug-in design — DataAnalysis *(appendix)* | [ST2_DataAnalysis_Plugin_Design.md](ST2_DataAnalysis_Plugin_Design.md) | §6.2 | — | Final |
-| Worked refactoring examples (code + CK deltas) | [../refactoring-examples/subteam2/](../refactoring-examples/subteam2/README.md) | §9.2(3), §10.3 | ×2 | In progress |
-| C ABI binding header sample | [../refactoring-examples/subteam2/include/idv_plugin_abi.h](../refactoring-examples/subteam2/include/idv_plugin_abi.h) | §6.2 | — | In progress |
-| Test strategy | `ST2_Test_Strategy.md` | §9.2(4) | 2–4 pp | Pending |
-| Conformance test plan | `ST2_Conformance_Test_Plan.md` | §6.2 | — | Pending |
-| Kanban snapshot / stand-up notes | (board export / shared file) | §9.2(5–6) | — | Continuous |
+| Requirements document | [ST2_Requirements_Document.md](ST2_Requirements_Document.md) | Sec. 9.2(1) | 1–2 pp | Final |
+| Sub-team design document | [ST2_Design_Document.md](ST2_Design_Document.md) | Sec. 9.2(2) | 5–10 pp | Final |
+| Plug-in design — FitsReader *(appendix)* | [ST2_FitsReader_Plugin_Design.md](ST2_FitsReader_Plugin_Design.md) | Sec. 6.2 | — | Final |
+| Plug-in design — AstTool/WCS *(appendix)* | [ST2_AstTool_WCS_Plugin_Design.md](ST2_AstTool_WCS_Plugin_Design.md) | Sec. 6.2 | — | Final |
+| Plug-in design — DataAnalysis *(appendix)* | [ST2_DataAnalysis_Plugin_Design.md](ST2_DataAnalysis_Plugin_Design.md) | Sec. 6.2 | — | Final |
+| Worked refactoring examples (code + CK deltas) | [../refactoring-examples/subteam2/](../refactoring-examples/subteam2/README.md) | Sec. 9.2(3), Sec. 10.3 | ×2 | In progress |
+| C ABI binding header sample | [../refactoring-examples/subteam2/include/idv_plugin_abi.h](../refactoring-examples/subteam2/include/idv_plugin_abi.h) | Sec. 6.2 | — | In progress |
+| Test strategy | `ST2_Test_Strategy.md` | Sec. 9.2(4) | 2–4 pp | Pending |
+| Conformance test plan | `ST2_Conformance_Test_Plan.md` | Sec. 6.2 | — | Pending |
+| Kanban snapshot / stand-up notes | (board export / shared file) | Sec. 9.2(5–6) | — | Continuous |
 
 **External, referenced (not owned by ST2):**
 
@@ -43,7 +43,7 @@ This is the index for Sub-team 2's deliverable set. It exists to keep **hard bou
 | Plug-in appendices | Per-module detail, full ABI binding, per-plug-in traceability | Cross-plug-in narrative → [Design](ST2_Design_Document.md) |
 | [Worked examples](../refactoring-examples/subteam2/README.md) | Before/after UML, dependency graphs, **CK metric deltas**, the actual code transformation, per-example SOLID/GRASP audit | Design rationale → [Design](ST2_Design_Document.md) |
 | Test strategy / conformance plan | Coverage targets, mocking, dependency isolation, corpus, conformance categories | Design → [Design](ST2_Design_Document.md) |
-| [ABI Contract](Plugin_ABI_Contract_v2.docx) *(ST1)* | C vtable signatures, `idv_status_t` enum, struct layouts, ownership/threading/error models | ST2 application of the model → [Design](ST2_Design_Document.md) §6 |
+| [ABI Contract](Plugin_ABI_Contract_v2.docx) *(ST1)* | C vtable signatures, `idv_status_t` enum, struct layouts, ownership/threading/error models | ST2 application of the model → [Design](ST2_Design_Document.md) Sec. 6 |
 
 ## 4. Reference direction (one-way only)
 
@@ -68,11 +68,11 @@ If a link would need to point "backwards" (e.g. the requirements document citing
 2. **`idv_status_t` values, struct layouts and vtable signatures** are the [ABI Contract](Plugin_ABI_Contract_v2.docx)'s. No ST2 document restates the enum; documents that drift from the contract are corrected toward the contract.
 3. **Functional/non-functional requirements** are stated once, in [Requirements](ST2_Requirements_Document.md). Other documents cite IDs (FR-*, NFR-*).
 4. **Texture/packing guarantees** (Z-major, tightly packed, RFloat/RHalf/R8, ≤ 2048/axis, ≤ 368 MB) live in the [ST3 handoff](SUBTEAM3_TEXTURE_HANDOFF_RESPONSE.md) and are captured as design decisions D5/D6 in [Design](ST2_Design_Document.md); they are *not* added to the shared `idv_buffer_info_t`.
-5. **Open issues** (DEP-08, no-data status code) are tracked once, in [Requirements](ST2_Requirements_Document.md) §8 and the integration risk register.
+5. **Open issues** (DEP-08, no-data status code) are tracked once, in [Requirements](ST2_Requirements_Document.md) Sec. 8 and the integration risk register.
 
 ## 6. Maintenance
 
-When a fact changes, update its single home and let the links carry it. New deliverables are added to §2 with a link and a one-line ownership entry in §3. Status values: *Pending* → *In progress* → *Final*.
+When a fact changes, update its single home and let the links carry it. New deliverables are added to Sec. 2 with a link and a one-line ownership entry in Sec. 3. Status values: *Pending* → *In progress* → *Final*.
 
 ---
 

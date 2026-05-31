@@ -20,7 +20,7 @@ To keep hard boundaries with the other deliverables, this design document is the
 | Functional/non-functional requirements, fit criteria | *ST2 Requirements Document* | requirement IDs (FR-*, NFR-*) |
 | Before/after code, dependency graphs, **CK metric deltas** | Worked refactoring examples (`/refactoring-examples/subteam2/`) | "see WE-n" |
 | Coverage targets, mocking, conformance corpus | *ST2 Test Strategy* / *Conformance Test Plan* | named, not specified |
-| C vtable signatures, status enum, struct layouts | ABI Contract (ST1) + ABI header samples | "contract §n" |
+| C vtable signatures, status enum, struct layouts | ABI Contract (ST1) + ABI header samples | "contract Sec. n" |
 | System C4 model, kernel layering, architecture ADRs | ST1 Architecture Overview | "ST1 owns" |
 | Baseline/projected metric snapshots | Quality Guild dashboard | — |
 
@@ -30,7 +30,7 @@ ST1 owns the system architecture (client–server, micro-kernel, layer policy, t
 
 ### 2.1 Capability decomposition and the format/operation boundary
 
-The legacy DLL mixed three unrelated concerns. The design splits them along the contract's **data-format vs data-operation** family line (contract §8.5, §8.7):
+The legacy DLL mixed three unrelated concerns. The design splits them along the contract's **data-format vs data-operation** family line (contract Sec. 8.5, Sec. 8.7):
 
 - **Data-format plug-ins** turn an on-disk file into typed data: `FITS_IO` (`0x46495453`) with optional `FITS_EXTENSIONS` (`0x46495458`). Future formats (TIFF, VOTable) join here without touching operations.
 - **Coordinate capability** maps pixels to world coordinates: `WCS_TRANSFORM` (`0x57435320`). It is a pure transform service — no file access, no statistics.
@@ -65,11 +65,11 @@ flowchart TB
     SRCF -.injected coord context.-> WCS
 ```
 
-**Packaging.** The contract is indifferent to whether `STAT`/`DSMP`/`SRCF` ship as one DLL or three (§8.7). ST2 ships **three separate DLLs** — see decision D1 (§4.3). The legacy `DATA_ANALYSIS` umbrella ID (`0x44415441`) is retained by ST1 for backward compatibility but is not produced by this design.
+**Packaging.** The contract is indifferent to whether `STAT`/`DSMP`/`SRCF` ship as one DLL or three (Sec. 8.7). ST2 ships **three separate DLLs** — see decision D1 (Sec. 4.3). The legacy `DATA_ANALYSIS` umbrella ID (`0x44415441`) is retained by ST1 for backward compatibility but is not produced by this design.
 
 ### 2.2 Dependency direction (engine independence)
 
-Every dependency points **inward toward the domain or outward only to its own third-party library** — never toward Unity. No ST2 unit links `UnityEngine` or SteamVR (constraint §4.2.3; NFR-TST-1, NFR-REU-1). The only outward links are the proven native libraries, each confined to a single adapter module (§4.3 D2). `SOURCE_FINDING` does not link AST at all: it receives an injected coordinate context (D4), so the dependency on `WCS_TRANSFORM` is a runtime, host-mediated one — not a link-time edge — and there are **no cyclic dependencies** between capabilities (constraint §4.2.2).
+Every dependency points **inward toward the domain or outward only to its own third-party library** — never toward Unity. No ST2 unit links `UnityEngine` or SteamVR (constraint Sec. 4.2.3; NFR-TST-1, NFR-REU-1). The only outward links are the proven native libraries, each confined to a single adapter module (Sec. 4.3 D2). `SOURCE_FINDING` does not link AST at all: it receives an injected coordinate context (D4), so the dependency on `WCS_TRANSFORM` is a runtime, host-mediated one — not a link-time edge — and there are **no cyclic dependencies** between capabilities (constraint Sec. 4.2.2).
 
 ## 3. Per-Plug-in Design
 
@@ -116,7 +116,7 @@ The `fitsfile*` is now confined to `cfitsio_adapter`; callers receive only opaqu
 
 ## 4. Design Patterns, Rationale and Trade-offs
 
-### 4.1 Patterns applied (SWEBOK §4.4)
+### 4.1 Patterns applied (SWEBOK Sec. 4.4)
 
 | Pattern | Where | Design intent |
 |---|---|---|
@@ -130,14 +130,14 @@ Concrete before/after applications of these patterns (with CK deltas) are eviden
 
 ### 4.2 Design-rule compliance (condensed)
 
-The design satisfies the mandatory constraints (§4.2) and SWEBOK design principles (§1.4) at the structural level; the line-by-line SOLID/GRASP audit is performed per worked example.
+The design satisfies the mandatory constraints (Sec. 4.2) and SWEBOK design principles (Sec. 1.4) at the structural level; the line-by-line SOLID/GRASP audit is performed per worked example.
 
-- **SRP** — three god-classes decomposed into focused modules (§3); each has one reason to change.
+- **SRP** — three god-classes decomposed into focused modules (Sec. 3); each has one reason to change.
 - **OCP** — new downsample strategy, mask mode, or data format adds a module/branch without modifying existing units.
 - **ISP** — vtables are narrow (5–11 members per capability), enforced by the contract.
-- **DIP / §4.2.4** — every public boundary is an interface (a vtable) covered by at least one test double; third-party libraries sit behind adapters.
-- **No cycles (§4.2.2)** — capability dependencies form a DAG; the only inter-capability edge is the host-mediated coordinate context.
-- **Engine independence (§4.2.3)** — zero `UnityEngine`/SteamVR links in any unit.
+- **DIP / Sec. 4.2.4** — every public boundary is an interface (a vtable) covered by at least one test double; third-party libraries sit behind adapters.
+- **No cycles (Sec. 4.2.2)** — capability dependencies form a DAG; the only inter-capability edge is the host-mediated coordinate context.
+- **Engine independence (Sec. 4.2.3)** — zero `UnityEngine`/SteamVR links in any unit.
 
 CK target thresholds these splits are designed to meet are recorded as fit criteria NFR-ANA-1/2 in the requirements document; measured deltas live in the worked examples and the Quality Guild dashboard.
 
@@ -145,12 +145,12 @@ CK target thresholds these splits are designed to meet are recorded as fit crite
 
 These are *design-level* decisions owned by ST2 (architecture-level decisions and the ABI itself are ST1 ADRs).
 
-- **D1 — Three separate data-operation DLLs, not one.** *Chosen* over a single combined binary. Trade-off: more manifests and load calls, against independent versioning, hot-reload of one operation without restarting VR, and third-party drop-in substitution (e.g. SoFiA-2 as the source finder, FUT-6). The contract permits either (§8.7); SRP and modifiability win.
+- **D1 — Three separate data-operation DLLs, not one.** *Chosen* over a single combined binary. Trade-off: more manifests and load calls, against independent versioning, hot-reload of one operation without restarting VR, and third-party drop-in substitution (e.g. SoFiA-2 as the source finder, FUT-6). The contract permits either (Sec. 8.7); SRP and modifiability win.
 - **D2 — Thin adapter over CFITSIO/AST, not a rewrite.** *Chosen* over reimplementing FITS/WCS. Trade-off: retains a third-party dependency, against keeping decades-proven numerics and confining volatility to one module. A full rewrite was rejected as disproportionate risk for a maintainability refactor.
-- **D3 — Buffer-handle output model.** *Chosen* over raw `new[]`/`IntPtr` returns. The opaque `idv_buffer_handle_t` + `get_buffer_info`/`release_buffer` pattern (contract §7.6, preferred in §9.5) eliminates the legacy `delete[] (void*)` undefined behaviour and gives every output self-describing metadata.
+- **D3 — Buffer-handle output model.** *Chosen* over raw `new[]`/`IntPtr` returns. The opaque `idv_buffer_handle_t` + `get_buffer_info`/`release_buffer` pattern (contract Sec. 7.6, preferred in Sec. 9.5) eliminates the legacy `delete[] (void*)` undefined behaviour and gives every output self-describing metadata.
 - **D4 — Inject coordinate context into source-finding.** *Chosen* over the legacy direct `astTranN` link. Decouples `SOURCE_FINDING` from AST (DIP), makes it unit-testable with a mock context, and lets it degrade to channel-space when no WCS is available.
 - **D5 — Canonical buffer packing kept out of the shared ABI.** Agreed with ST3: buffers handed to rendering are **Z-major (frequency-fastest), tightly packed, contiguous**; this guarantee lives in the ST2↔ST3 capability handoff notes, *not* as a new field on the shared `idv_buffer_info_t` (keeps the ABI stable per ST3's request).
-- **D6 — Scalar normalisation is ST2's responsibility.** Agreed with ST3: ST2 normalises non-renderable FITS types (`int16`, `int32`, `double`) to `float`/`half`/`R8` before handoff, so the renderer's shader stays single-type. See §7.
+- **D6 — Scalar normalisation is ST2's responsibility.** Agreed with ST3: ST2 normalises non-renderable FITS types (`int16`, `int32`, `double`) to `float`/`half`/`R8` before handoff, so the renderer's shader stays single-type. See Sec. 7.
 
 ## 5. Key Sequence — Subcube Load and Statistics
 
@@ -186,26 +186,26 @@ sequenceDiagram
 
 These follow the contract's models (ST1); only ST2-specific choices are recorded here.
 
-- **Memory ownership** — conforms to the three ownership stamps and free-routine rules (contract §10). ST2 specific: each plug-in keeps a `buffer_pool` registry so `shutdown` can release every outstanding `@plugin_owned` buffer (§10.3).
-- **Threading** — conforms to the contract classifications (§11; default `@worker_safe_serialised`). ST2 specific: stateless compute (statistics, transforms, downsampling) is `@worker_safe`; file open/close/write and registry mutation are `@worker_safe_serialised` (per-file mutex; CFITSIO serialised per handle). Long reads, downsampling and source-finding poll the cancellation token (§11.4).
-- **Error handling** — conforms to the contract status model (§4): every non-OK path returns the authoritative `idv_status_t` code and populates the thread-local `idv_error_info_t`. ST2 specific: `error_map` translates CFITSIO/AST codes; the `category`/`message`/`source_location` fields are filled per contract §4.2. (The status enum values are the contract's, not restated here.)
+- **Memory ownership** — conforms to the three ownership stamps and free-routine rules (contract Sec. 10). ST2 specific: each plug-in keeps a `buffer_pool` registry so `shutdown` can release every outstanding `@plugin_owned` buffer (Sec. 10.3).
+- **Threading** — conforms to the contract classifications (Sec. 11; default `@worker_safe_serialised`). ST2 specific: stateless compute (statistics, transforms, downsampling) is `@worker_safe`; file open/close/write and registry mutation are `@worker_safe_serialised` (per-file mutex; CFITSIO serialised per handle). Long reads, downsampling and source-finding poll the cancellation token (Sec. 11.4).
+- **Error handling** — conforms to the contract status model (Sec. 4): every non-OK path returns the authoritative `idv_status_t` code and populates the thread-local `idv_error_info_t`. ST2 specific: `error_map` translates CFITSIO/AST codes; the `category`/`message`/`source_location` fields are filled per contract Sec. 4.2. (The status enum values are the contract's, not restated here.)
 
 ## 7. Traceability and Cross-team Design Dependencies
 
-**Traceability.** Each design unit traces to a requirement and a conformance test; the chain is maintained in the requirements document §9 and the per-plug-in appendices §13. This document adds no parallel matrix.
+**Traceability.** Each design unit traces to a requirement and a conformance test; the chain is maintained in the requirements document Sec. 9 and the per-plug-in appendices Sec. 13. This document adds no parallel matrix.
 
 **Cross-team dependencies (design-relevant):**
 
 | Dir | Counterpart | Design dependency | Status |
 |---|---|---|---|
 | ST1 → ST2 | Architecture | Frozen `idavie_plugin.h`, host services, conformance harness | Pending freeze |
-| ST1 ↔ ST2 | Architecture | **DEP-08**: cross-plug-in handle passing is undefined (contract §9.6); WCS frame / coordinate-context handoff needs host mediation | Open (Architecture Guild) |
+| ST1 ↔ ST2 | Architecture | **DEP-08**: cross-plug-in handle passing is undefined (contract Sec. 9.6); WCS frame / coordinate-context handoff needs host mediation | Open (Architecture Guild) |
 | ST2 → ST3 | Rendering | Buffers delivered Z-major, tightly packed, in `RFloat`/`RHalf` (volume) or `R8` (mask, labels ≤ 254), ≤ 2048/axis, ≤ 368 MB, renderer-ready (no post-processing) | Agreed (D5, D6) |
 | ST2 ↔ ST3 | Rendering | Packing/scalar guarantees live in capability handoff notes, not in shared `idv_buffer_info_t` | Agreed |
 | ST2 → Host | Client | C# interop layer replacing `FitsReader.cs`/`AstTool.cs`/`DataAnalysis.cs` | Not started |
 
-Open requirements issues (DEP-08, the no-data status code) are tracked in the requirements document §8 and the integration risk register.
+Open requirements issues (DEP-08, the no-data status code) are tracked in the requirements document Sec. 8 and the integration risk register.
 
 ---
 
-*Document owner: Sub-team 2 (Apaties IV, Team Beta). Review: ST1 Integration Lead, Quality Guild. Appendices: the three ST2 plug-in design documents. SWEBOK v4 Ch.3 (Software Design); ISO/IEC 25010:2023 §4.2.6.*
+*Document owner: Sub-team 2 (Apaties IV, Team Beta). Review: ST1 Integration Lead, Quality Guild. Appendices: the three ST2 plug-in design documents. SWEBOK v4 Ch.3 (Software Design); ISO/IEC 25010:2023 Sec. 4.2.6.*
