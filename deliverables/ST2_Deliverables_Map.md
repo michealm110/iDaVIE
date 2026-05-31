@@ -12,6 +12,12 @@ This is the index for Sub-team 2's deliverable set. It exists to keep **hard bou
 
 ## 2. Deliverable register
 
+**Assignment-derived reference (not itself a deliverable):**
+
+| Artefact | Document | Role |
+|---|---|---|
+| ST2 assignment extract and working brief | [ST2_Assignment_Extract.md](ST2_Assignment_Extract.md) | Source-of-truth extract for ST2 scope, learning outcomes, SWEBOK context, constraints and deliverable traceability |
+
 | Deliverable | Document | Spec ref | Budget | Status |
 |---|---|---|---|---|
 | Requirements document | [ST2_Requirements_Document.md](ST2_Requirements_Document.md) | Sec. 9.2(1) | 1–2 pp | Final |
@@ -43,6 +49,7 @@ This is the index for Sub-team 2's deliverable set. It exists to keep **hard bou
 | Plug-in appendices | Per-module detail, full ABI binding, per-plug-in traceability | Cross-plug-in narrative → [Design](ST2_Design_Document.md) |
 | [Worked examples](../refactoring-examples/subteam2/README.md) | Before/after UML, dependency graphs, **CK metric deltas**, the actual code transformation, per-example SOLID/GRASP audit | Design rationale → [Design](ST2_Design_Document.md) |
 | Test strategy / conformance plan | Coverage targets, mocking, dependency isolation, corpus, conformance categories | Design → [Design](ST2_Design_Document.md) |
+| [Assignment extract](ST2_Assignment_Extract.md) | Assignment-derived ST2 scope, constraints, LO/SWEBOK context, deliverable checklist | Detailed requirements → [Requirements](ST2_Requirements_Document.md); design decisions → [Design](ST2_Design_Document.md); ABI specifics → [ABI Contract](Plugin_ABI_Contract_v2.docx) |
 | [ABI Contract](Plugin_ABI_Contract_v2.docx) *(ST1)* | C vtable signatures, `idv_status_t` enum, struct layouts, ownership/threading/error models | ST2 application of the model → [Design](ST2_Design_Document.md) Sec. 6 |
 
 ## 4. Reference direction (one-way only)
