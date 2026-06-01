@@ -11,7 +11,7 @@ namespace iDaVIE.Data
 {
     /// <summary>
     /// Owns the mask buffer lifecycle: allocation, editing, undo, and FITS persistence.
-    /// Extracted from VolumeDataSetRenderer.SaveMask / InitialiseMask / PaintMask (WE2).
+    /// Extracted from VolumeDataSetRenderer.SaveMask / InitialiseMask / PaintMask (WE3).
     /// </summary>
     public sealed class MaskEditService : IMaskMutationService, IMaskStateCapture
     {

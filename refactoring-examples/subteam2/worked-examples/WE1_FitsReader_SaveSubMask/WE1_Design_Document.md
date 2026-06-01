@@ -1,6 +1,6 @@
 # Worked Example 1 — FitsReader: SaveSubMask Memory-Ownership Refactoring
 
-**Sub-team:** Apaties IV (Team Beta, Sub-team 10)  
+**Sub-team:** Apaties IV (Team Beta, Sub-team 2)
 **Work package:** Data I/O and FITS/WCS Plug-ins (Section 6.2)  
 **Sprint:** 2 — Design and Worked Refactoring  
 **Date:** 26 May 2026  

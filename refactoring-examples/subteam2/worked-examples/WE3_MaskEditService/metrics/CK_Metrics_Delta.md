@@ -1,9 +1,9 @@
-# CK Metrics Delta — WE2: MaskEditService Extraction from VolumeDataSetRenderer
+# CK Metrics Delta — WE3: MaskEditService Extraction from VolumeDataSetRenderer
 
 **Sub-team:** Apaties IV (Team Beta)  
 **Measurement tool:** Understand 6.x (CK suite) + manual cyclomatic complexity count  
 **Baseline date:** Day 2 (Tue 19 May 2026) — T2 Baseline Benchmark Report v5  
-**Projected date:** Day 13 (based on worked example in WE2)
+**Projected date:** Day 13 (based on worked example in WE3)
 
 ---
 
@@ -35,7 +35,7 @@ Source: T2 Baseline Benchmark Report v5, §3 + §6.2
 
 > *DIT=5 is a Unity platform constraint (MonoBehaviour inheritance chain); documented trade-off.
 
-### WMC breakdown for mask-group methods (extracted in WE2)
+### WMC breakdown for mask-group methods (extracted in WE3)
 
 | Method | Line | Approx CC | Notes |
 |--------|------|-----------|-------|

@@ -29,9 +29,8 @@ This is a refactoring example, not a production replacement for `idavie_native`.
 The worked examples live in `worked-examples/`:
 
 - `WE1_FitsReader_SaveSubMask`: primary assignment-aligned `FitsReader.SaveSubMask` before/after example, including unmanaged-memory ownership and CK metric deltas.
-- `WE2_MaskEditService`: supporting mask-editing boundary example that extracts `MaskEditService` from `VolumeDataSetRenderer`.
-
-The assignment still calls for a WCS pure-function plug-in worked example. `WE2` is useful supporting evidence, but it should not silently replace the WCS example without an explicit justification.
+- `WE2_AstTool_WcsTransform`: formal assignment-aligned WCS coordinate transform example, showing `AstTool.Transform3D` recast as a pure `WCS_TRANSFORM` plug-in boundary with no Unity dependency.
+- `WE3_MaskEditService`: supporting mask-editing boundary example that extracts `MaskEditService` from `VolumeDataSetRenderer`.
 
 ## Build
 

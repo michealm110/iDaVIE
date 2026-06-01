@@ -1,0 +1,35 @@
+@startuml
+title WE2 After - WCS_TRANSFORM Plug-in Boundary
+
+class WcsCoordinateService {
+  +MeasureSelection(frame, startPoint, endPoint)
+  +GetFitsCoordinates(frame, dataCoordinate)
+  +PixelToWorld(frame, points)
+  +WorldToPixel(frame, points)
+}
+
+interface IWcsTransformCapability {
+  +TransformPoints(frame, request)
+  +ComputeDistance(frame, start, end)
+}
+
+class PrototypeWcsPluginApi
+component "WCS_TRANSFORM vtable" as WCS
+component "WCS plug-in" as Plugin
+component "ast_adapter.c" as Adapter
+component "Starlink AST" as AST
+
+WcsCoordinateService --> IWcsTransformCapability
+PrototypeWcsPluginApi ..|> IWcsTransformCapability
+PrototypeWcsPluginApi --> WCS : transform_points
+WCS --> Plugin
+Plugin --> Adapter
+Adapter --> AST
+
+note bottom of WcsCoordinateService
+No UnityEngine types.
+No AST pointers visible to callers.
+Batch transform request is explicit.
+end note
+
+@enduml

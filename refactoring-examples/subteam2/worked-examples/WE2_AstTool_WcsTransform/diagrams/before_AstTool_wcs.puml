@@ -1,0 +1,37 @@
+@startuml
+title WE2 Before - AstTool WCS Transform
+
+class "Unity / feature / volume code" as Caller
+class VolumeDataSet {
+  +GetFitsLengthsAst(Vector3, Vector3, out ...)
+  +GetFitsCoordsAst(X, Y, Z, out fitsX, out fitsY, out fitsZ)
+}
+class AstTool {
+  +Transform3D(IntPtr, double, double, double, int, out double, out double, out double)
+}
+component idavie_native
+class "ast_tool.cpp" as Native {
+  +Transform3D(AstFrameSet*, ...)
+}
+component "Starlink AST" as AST
+
+Caller --> VolumeDataSet : selection/cursor display
+VolumeDataSet --> AstTool : static call
+AstTool --> idavie_native : P/Invoke
+idavie_native --> Native
+Native --> AST : astTranN
+
+note right of AstTool
+Raw AST pointer is represented as IntPtr.
+forward int hides pixel/world direction.
+end note
+
+note right of VolumeDataSet
+Application intent is clear:
+selection bounds to WCS lengths,
+or data coordinate to WCS coordinate.
+The wrapper uses UnityEngine Vector3/Debug;
+AstTool.cs itself does not import it.
+end note
+
+@enduml

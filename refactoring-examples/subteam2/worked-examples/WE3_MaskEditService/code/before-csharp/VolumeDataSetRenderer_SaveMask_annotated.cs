@@ -1,5 +1,5 @@
 /*
- * WE2 — BEFORE (annotated extract from VolumeDataSetRenderer.cs)
+ * WE3 — BEFORE (annotated extract from VolumeDataSetRenderer.cs)
  *
  * Reproduces SaveMask and its two internal helpers as they appear in the
  * iDaVIE production codebase (lines 1290–1378).  Inline annotations identify

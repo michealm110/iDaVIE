@@ -1,6 +1,6 @@
-# Worked Example 2 — VolumeDataSetRenderer: MaskEditService Extraction
+# Worked Example 3 — VolumeDataSetRenderer: MaskEditService Extraction
 
-**Sub-team:** Apaties IV (Team Beta, Sub-team 10)  
+**Sub-team:** Apaties IV (Team Beta, Sub-team 2)
 **Work package:** Data I/O and FITS/WCS Plug-ins (Section 6.2)  
 **Sprint:** 2 — Design and Worked Refactoring  
 **Date:** 28 May 2026  
@@ -329,8 +329,8 @@ Branch/line coverage target for `MaskEditService`: ≥ 70%.
 ## 10. Files in This Worked Example
 
 ```
-WE2_MaskEditService/
-├── WE2_Design_Document.md           ← this file
+WE3_MaskEditService/
+├── WE3_Design_Document.md           ← this file
 ├── diagrams/
 │   ├── before_VolumeDataSetRenderer_mask.puml
 │   └── after_MaskEditService.puml
