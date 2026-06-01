@@ -38,6 +38,8 @@ namespace DataIO.Fits
         /// <summary>Pointer to the last-pixel int[] in unmanaged heap memory.</summary>
         public IntPtr LastPixPtr  { get; }
 
+        public long VoxelCount { get; }
+
         private bool _disposed;
 
         /// <summary>
@@ -65,6 +67,7 @@ namespace DataIO.Fits
 
                 FirstPixPtr = first;
                 LastPixPtr = last;
+                VoxelCount = CountVoxels(firstPix, lastPix);
             }
             catch
             {
@@ -74,6 +77,17 @@ namespace DataIO.Fits
                     Marshal.FreeHGlobal(last);
                 throw;
             }
+        }
+
+        private static long CountVoxels(int[] firstPix, int[] lastPix)
+        {
+            long count = 1;
+            for (int axis = 0; axis < firstPix.Length; axis++)
+            {
+                count *= lastPix[axis] - firstPix[axis] + 1L;
+            }
+
+            return count;
         }
 
         /// <summary>

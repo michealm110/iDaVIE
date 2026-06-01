@@ -23,24 +23,12 @@ interface ILogger <<domain abstraction>> {
     + Warning(message : string)
 }
 
-interface IClock <<domain abstraction>> {
-    + UtcNow : DateTime
-}
-
 interface IFitsErrorLookup <<domain abstraction>> {
     + Describe(statusCode : int) : string
 }
 
 interface IFitsIoCapability <<kernel ABI seam>> {
-    + CreateFile(out file, fileName, out status) : int
-    + CopyHeader(sourceFile, targetFile, out status) : int
-    + UpdateKey(file, dataType, keyName, value, comment, out status) : int
-    + DeleteKey(file, keyName, out status) : int
-    + WriteSubImageInt16(file, firstPixel, lastPixel, data, out status) : int
-    + WriteNewCopySubImageInt16(newFileName, sourceFile, firstPixel,\n  lastPixel, data, history, out status) : int
-    + WriteHistory(file, history, out status) : int
-    + FlushFile(file, out status) : int
-    + CloseFile(file, out status) : int
+    + WriteMaskSubcube(fitsFile, region,\n  maskData, maskVoxelCount) : IdvStatus
 }
 
 ' ── FitsPixelRange: owns unmanaged memory ────────────────────────────────
@@ -71,77 +59,39 @@ end note
 
 FitsPixelRange ..|> "System.IDisposable"
 
-' ── ABI adapter: low-level P/Invoke only ─────────────────────────────────
+' ── ABI adapter: prototype plug-in loader ────────────────────────────────
 
-class CAbiFitsIoCapability {
-    + CreateFile(out file, fileName, out status) : int
-    + CopyHeader(sourceFile, targetFile, out status) : int
-    + UpdateKey(file, dataType, keyName, value, comment, out status) : int
-    + DeleteKey(file, keyName, out status) : int
-    + WriteSubImageInt16(file, firstPixel, lastPixel, data, out status) : int
-    + WriteNewCopySubImageInt16(newFileName, sourceFile, firstPixel,\n  lastPixel, data, history, out status) : int
-    + WriteHistory(file, history, out status) : int
-    + FlushFile(file, out status) : int
-    + CloseFile(file, out status) : int
+class PrototypeFitsPluginApi {
+    - _library : IntPtr
+    - _writeMaskSubcube : delegate
+    --
+    + PrototypeFitsPluginApi(pluginLibraryPath, pluginHandle)
+    + WriteMaskSubcube(fitsFile, region,\n  maskData, maskVoxelCount) : IdvStatus
+    + Dispose()
+    - FindCapabilityTable(manifest, capabilityId) : IntPtr
 }
 
-CAbiFitsIoCapability ..|> IFitsIoCapability
+PrototypeFitsPluginApi ..|> IFitsIoCapability
 
-class FitsNativeBridge <<static>> {
-    + {static} FitsOpenFileReadOnly(out fptr, filename, out status) : int
-    + {static} FitsOpenFileReadWrite(out fptr, filename, out status) : int
-    + {static} FitsCreateFile(out fptr, filename, out status) : int
-    + {static} FitsCloseFile(fptr, out status) : int
-    + {static} FitsFlushFile(fptr, out status) : int
-    + {static} FitsGetHduCount(fptr, out hdunum, out status) : int
-    + {static} FitsGetHduType(fptr, out hdutype, out status) : int
-    + {static} FitsGetImageDims(fptr, out dims, out status) : int
-    + {static} FitsGetImageSize(fptr, dims, out naxes, out status) : int
-    + {static} FitsCreateImg(fptr, bitpix, naxis, naxes, out status) : int
-    + {static} FitsCopyHeader(infptr, outfptr, out status) : int
-    + {static} FitsWriteSubImageInt16(fptr, cornerMin, cornerMax, array, out status) : int
-    + {static} FitsWriteNewCopySubImageInt16(newFileName, fptr, cMin, cMax, array, ts, out status) : int
-    + {static} FitsWriteHistory(fptr, history, out status) : int
-    + {static} FitsWriteKey(fptr, datatype, keyname, value, comment, out status) : int
-    + {static} FitsUpdateKey(fptr, datatype, keyname, value, comment, out status) : int
-    + {static} FitsDeleteKey(fptr, keyname, out status) : int
-    + {static} FitsReadKeyString(fptr, keyname, colname, comm, out status) : int
-    + {static} FitsReadKey(fptr, datatype, keyname, value, comm, out status) : int
-    + {static} FitsReadKeyN(fptr, keynum, keyname, keyvalue, comment, out status) : int
-    + {static} FitsReadSubImageFloat(fptr, dims, zAxis, startPix, finalPix, nelem, out array, out status) : int
-    + {static} FitsReadSubImageInt16(fptr, dims, zAxis, startPix, finalPix, nelem, out array, out status) : int
-    + {static} FitsCreateHdrPtrForAst(fptr, out header, out nkeys, out status) : int
-    + {static} FreeFitsPtrMemory(pointerToDelete) : int
-    + {static} FreeFitsMemory(header, out status) : int
-    .. ++ 22 more DllImport stubs ..
-}
+note bottom of PrototypeFitsPluginApi
+  Loads the ST2 prototype shared library,
+  resolves idv_plugin_entry, finds
+  IDV_CAPABILITY_FITS_IO, and calls the
+  write_mask_subcube vtable slot.
 
-note bottom of FitsNativeBridge
-  **WMC=47, CBO=1, RFC=47, LCOM=1.0***
-
-  Low-level P/Invoke excerpt only.
-  FitsMaskWriter does not depend on this
-  static class; it depends on IFitsIoCapability.
-
-  No logic. No Unity import.
-  All methods are [DllImport("idavie_native")].
+  No idavie_native dependency.
 end note
-
-CAbiFitsIoCapability ..> FitsNativeBridge : <<adapts>>
 
 ' ── FitsMaskWriter: SaveSubMask logic, Unity-free ────────────────────────
 
 class FitsMaskWriter {
     - _fits        : IFitsIoCapability
     - _logger      : ILogger
-    - _clock       : IClock
     - _errorLookup : IFitsErrorLookup
     --
-    + FitsMaskWriter(fits, logger, clock, errorLookup)
+    + FitsMaskWriter(fits, logger, errorLookup)
     + SaveSubMask(fitsPtr, maskData,\n  firstPix, lastPix, fileName, exporting) : int
     + UpdateMaskVoxel(maskDataPtr, maskDims,\n  location, value) : bool
-    - SaveNewSubMaskInternal(fitsPtr, maskData, range, fileName) : int
-    - UpdateSubMaskInternal(fitsPtr, maskData, range) : int
 }
 
 note right of FitsMaskWriter
@@ -152,14 +102,13 @@ note right of FitsMaskWriter
   Coverage target ≥ 70 % (domain class rule).
 
   DIP: depends on IFitsIoCapability/ILogger/
-  IClock/IFitsErrorLookup, not on static
-  FitsReader, UnityEngine.Debug or DateTime.Now.
+  IFitsErrorLookup, not on static FitsReader,
+  UnityEngine.Debug, or idavie_native.
 end note
 
 FitsMaskWriter ..|> IFitsMaskWriter
 FitsMaskWriter --> IFitsIoCapability
 FitsMaskWriter --> ILogger
-FitsMaskWriter --> IClock
 FitsMaskWriter --> IFitsErrorLookup
 FitsMaskWriter ..> FitsPixelRange   : <<creates, using>>
 
@@ -169,10 +118,6 @@ class UnityLogger <<Unity adapter>> {
     + Log(message)
     + Error(message)
     + Warning(message)
-}
-
-class SystemClock {
-    + UtcNow : DateTime
 }
 
 class FitsErrorLookup {
@@ -188,7 +133,6 @@ note bottom of FitsErrorLookup
 end note
 
 UnityLogger ..|> ILogger
-SystemClock  ..|> IClock
 FitsErrorLookup ..|> IFitsErrorLookup
 
 ' ── Caller ───────────────────────────────────────────────────────────────

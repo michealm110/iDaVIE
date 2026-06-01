@@ -10,7 +10,7 @@ design it becomes a kernel-side C# service method over the FITS plug-in capabili
 | `firstPix` / `lastPix` managed arrays | `idv_region_request_t` start/end coordinates |
 | C# `IntPtr maskData` | Borrowed `const int16_t*` mask data plus explicit voxel count |
 | CFITSIO status codes | `idv_status_t` at the ABI boundary; CFITSIO codes remain adapter-private |
-| `FitsNativeBridge` P/Invoke declarations | Low-level adapter used behind `IFitsIoCapability` |
+| `FitsNativeBridge` P/Invoke declarations | Replaced by `PrototypeFitsPluginApi`, which resolves the prototype FITS_IO vtable |
 | `native_plugins_cmake/fits_reader.cpp` | Replaced by a loadable FITS plug-in using a CFITSIO adapter |
 
 Ownership rule: the caller owns the mask input buffer for the duration of the call.

@@ -11,5 +11,6 @@ The authoritative ABI definitions live in:
 The C# files in `../after/` are the kernel-side application-layer worked example.
 They remove the immediate Unity dependency and unmanaged-memory leak from the
 original `FitsReader.SaveSubMask` call path, then depend on `IFitsIoCapability`
-instead of a static native wrapper. The native boundary remains the FITS plug-in
-capability exposed through `idv_plugin_entry` and the FITS I/O vtable.
+backed by `PrototypeFitsPluginApi` instead of the legacy `idavie_native` wrapper.
+The native boundary is the FITS plug-in capability exposed through
+`idv_plugin_entry` and the FITS I/O vtable.

@@ -153,12 +153,13 @@ The primary worked-example refactor is C#:
 FitsMaskWriter          (kernel-side application service)
 IFitsMaskWriter         (caller-facing service interface)
 IFitsIoCapability       (host-side abstraction over FITS_IO ABI capability)
-CAbiFitsIoCapability    (transitional adapter to the current P/Invoke bridge)
+PrototypeFitsPluginApi  (adapter over the ST2 prototype plug-in vtable)
 FitsPixelRange          (unmanaged pixel-range ownership)
 ```
 
-The production host can back `IFitsIoCapability` with the Team 1 ABI vtable. Tests
-can replace it with a fake capability, so mask persistence can be tested without
+The worked example now backs `IFitsIoCapability` with the prototype shared
+library's `idv_plugin_entry` export and `idv_fits_io_v1_t` function table. Tests can
+replace it with a fake capability, so mask persistence can still be tested without
 Unity, CFITSIO, or a loaded native plug-in.
 
 ### 4.2 Native ABI target
@@ -193,7 +194,7 @@ The C# refactoring applies **three SOLID principles** to `SaveSubMask` specifica
 
 ```
 IFitsIoCapability         (kernel-side FITS_IO capability seam)
-CAbiFitsIoCapability      (transitional ABI/PInvoke adapter; no domain logic)
+PrototypeFitsPluginApi    (loads idv_plugin_entry and FITS_IO vtable)
 FitsPixelRange            (owns the fPix/lPix unmanaged memory pair)
 IFitsMaskWriter           (interface seam for testing)
 FitsMaskWriter            (implements IFitsMaskWriter; no Unity dependency)
@@ -277,47 +278,35 @@ public int SaveSubMask(IntPtr fitsPtr, IntPtr maskData,
     int[] firstPix, int[] lastPix, string fileName, bool exporting)
 {
     using var range = new FitsPixelRange(firstPix, lastPix);   // owns + frees memory
-
-    if (fileName != null)
-    {
-        if (exporting)
-        {
-            _logger.Log($"Exporting mask to new file {fileName}.");
-            int status = 0;
-            var timestamp = _clock.UtcNow.ToString("MM/dd/yyyy HH:mm:ss");
-            _fits.WriteNewCopySubImageInt16(
-                fileName, fitsPtr, range.FirstPixPtr, range.LastPixPtr,
-                maskData, timestamp, out status);
-            if (status != 0)
-                _logger.Error($"Export failed: {_errorLookup.Describe(status)}");
-            return status;
-        }
-        return SaveNewSubMaskInternal(fitsPtr, maskData, range, fileName);
-    }
-    return UpdateSubMaskInternal(fitsPtr, maskData, range);
+    IdvRegionRequest region = IdvRegionRequest.FromInclusiveOneBasedPixels(firstPix, lastPix);
+    IdvStatus status = _fits.WriteMaskSubcube(fitsPtr, in region, maskData, range.VoxelCount);
+    return (int)status;
 }
 ```
 
-`_fits`, `_logger`, `_clock`, and `_errorLookup` are all constructor-injected
-interfaces. There is no `UnityEngine` import anywhere in `FitsMaskWriter.cs`, and
-the native boundary can be replaced by a fake `IFitsIoCapability` in unit tests.
+`_fits`, `_logger`, and `_errorLookup` are constructor-injected interfaces. There is
+no `UnityEngine` import anywhere in `FitsMaskWriter.cs`, and the native boundary can
+be replaced by a fake `IFitsIoCapability` in unit tests. File creation/export is no
+longer implemented by calling legacy `idavie_native` symbols; for this prototype it
+is treated as host-managed work outside `write_mask_subcube`.
 
 ---
 
 ## 6. After CK Metrics (Projected — Day 13 snapshot)
 
-### IFitsIoCapability / CAbiFitsIoCapability
+### IFitsIoCapability / PrototypeFitsPluginApi
 
 | Metric | Before (FitsReader) | After | Delta |
 |--------|---------------------|-------|-------|
-| WMC | 105 | **9** interface methods; adapter methods CC=1 | reduced in domain code |
+| WMC | 105 | **1** capability method; adapter resolves vtable | reduced in domain code |
 | CBO | 8 | 1-2 | reduced |
 | RFC | 74 | adapter-only calls | moved out of domain service |
 | LCOM | 1.00 | N/A for interface; adapter trade-off | improved in domain service |
 
-The adapter remains deliberately thin. It is not the domain object being defended
-by the CK delta; the defended unit is the kernel-side service that depends on the
-interface.
+The adapter remains deliberately thin. It loads the prototype plug-in, resolves the
+FITS_IO capability descriptor, and calls `write_mask_subcube`. It is not the domain
+object being defended by the CK delta; the defended unit is the kernel-side service
+that depends on the interface.
 
 ### FitsPixelRange
 
@@ -334,11 +323,11 @@ interface.
 
 | Metric | Value | Threshold | Verdict |
 |--------|-------|-----------|---------|
-| WMC | **6** | ≤ 20 | pass |
+| WMC | **4** | ≤ 20 | pass |
 | DIT | 1 (implements IFitsMaskWriter) | ≤ 4 | pass |
 | NOC | 0 | ≤ 5 | pass |
-| CBO | **5** (IFitsIoCapability, ILogger, IClock, IFitsErrorLookup, FitsPixelRange) | ≤ 14 | pass |
-| RFC | **16** | ≤ 50 | pass |
+| CBO | **5** (IFitsIoCapability, ILogger, IFitsErrorLookup, FitsPixelRange, IdvRegionRequest) | ≤ 14 | pass |
+| RFC | **12** | ≤ 50 | pass |
 | LCOM | **0.08** | ≤ 0.5 | pass |
 
 ### Summary Delta Table
@@ -346,9 +335,9 @@ interface.
 | Class | WMC Δ | CBO Δ | RFC Δ | LCOM Δ | Unity dep? |
 |-------|--------|--------|--------|---------|------------|
 | FitsReader (removed) | −105 | — | — | — | was yes |
-| IFitsIoCapability / CAbiFitsIoCapability | interface + thin adapter | +1 | adapter-only | — | **no** |
+| IFitsIoCapability / PrototypeFitsPluginApi | interface + thin adapter | +1 | adapter-only | — | **no** |
 | FitsPixelRange | +7 | +3 | +9 | — | **no** |
-| FitsMaskWriter | +6 | +5 | +16 | — | **no** |
+| FitsMaskWriter | +4 | +5 | +12 | — | **no** |
 | IFitsMaskWriter | +2 | +0 | +2 | — | **no** |
 
 Net change: **−48 WMC** distributed across 4 focused classes; memory leak eliminated;
@@ -367,14 +356,13 @@ IFitsMaskWriter  ◄── implemented by ── FitsMaskWriter
                                      IFitsIoCapability (FITS_IO seam)
                                      FitsPixelRange   (memory ownership)
                                      ILogger          (log abstraction)
-                                     IClock           (time abstraction)
                                      IFitsErrorLookup (error table)
                                              │
                                              ▼
-                                     CAbiFitsIoCapability
+                                     PrototypeFitsPluginApi
                                              │
                                              ▼
-                                     native FITS_IO plug-in ABI
+                                     ST2 prototype FITS_IO plug-in ABI
 ```
 
 No circular dependencies. All arrows point toward stable abstractions (interfaces)
@@ -391,7 +379,7 @@ Principle.
 | OCP | Satisfied | New FITS ABI implementations extend IFitsIoCapability without modifying FitsMaskWriter |
 | LSP | N/A | No inheritance hierarchy introduced |
 | ISP | Satisfied | IFitsMaskWriter exposes only SaveSubMask (2 methods); callers do not depend on mask-creation methods they do not use |
-| DIP | Satisfied | FitsMaskWriter depends on IFitsIoCapability/ILogger/IClock/IFitsErrorLookup abstractions; nothing depends on UnityEngine.Debug |
+| DIP | Satisfied | FitsMaskWriter depends on IFitsIoCapability/ILogger/IFitsErrorLookup abstractions; nothing depends on UnityEngine.Debug |
 | GRASP: Information Expert | Satisfied | FitsPixelRange is the only class that knows both the int[] and the IntPtr form of a pixel range |
 | GRASP: Protected Variations | Satisfied | IFitsIoCapability encapsulates FITS ABI variation; the service is shielded |
 | GRASP: Indirection | Satisfied | IFitsMaskWriter acts as indirection between VolumeDataSet and CFITSIO calls |
@@ -408,7 +396,7 @@ Principle.
 | Log output verification | Not possible (Debug.Log global side-effect) | ILogger mock captures all log calls |
 
 Branch/line coverage target for `FitsMaskWriter`: ≥ 70 % (domain class target).
-`CAbiFitsIoCapability` is covered by integration/ABI tests; `FitsMaskWriter` is
+`PrototypeFitsPluginApi` is covered by integration/ABI tests; `FitsMaskWriter` is
 covered by pure C# unit tests with a fake FITS capability.
 
 The ABI-side target should be tested separately through the plug-in harness:
@@ -436,13 +424,11 @@ WE1_FitsReader_SaveSubMask/
 │   │   └── FitsReader_SaveSubMask_annotated.cs
 │   ├── after-csharp/
 │   │   ├── IFitsMaskWriter.cs
-│   │   ├── IFitsIoCapability.cs
 │   │   ├── ILogger.cs
-│   │   ├── IClock.cs
 │   │   ├── IFitsErrorLookup.cs
+│   │   ├── PrototypeFitsPluginApi.cs
 │   │   ├── FitsPixelRange.cs
-│   │   ├── FitsMaskWriter.cs
-│   │   └── FitsNativeBridge.cs     (low-level P/Invoke excerpt used by adapter)
+│   │   └── FitsMaskWriter.cs
 │   └── abi-excerpts/
 │       ├── README.md
 │       ├── legacy_to_abi_mapping.md

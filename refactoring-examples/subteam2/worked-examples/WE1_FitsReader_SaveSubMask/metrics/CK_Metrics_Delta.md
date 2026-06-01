@@ -68,21 +68,21 @@
 
 ## After — Projected per-class metrics
 
-### IFitsIoCapability / CAbiFitsIoCapability
+### IFitsIoCapability / PrototypeFitsPluginApi
 
 | Metric | Value | Limit | Verdict |
 |--------|-------|-------|---------|
-| WMC | 9 interface members; adapter methods CC=1 | ≤ 40 adapter | pass |
+| WMC | 1 interface member; adapter resolves vtable | ≤ 40 adapter | pass |
 | DIT | 0 | ≤ 4 | pass |
 | NOC | 0 | ≤ 5 | pass |
 | CBO | 1-2 | ≤ 25 adapter | pass |
-| RFC | 9 adapter calls | ≤ 50 | pass |
+| RFC | adapter-only ABI calls | ≤ 50 | pass |
 | LCOM | n/a for interface; adapter-only for implementation | n/a | documented |
 
 > **Boundary note:** the defended kernel-side service depends on `IFitsIoCapability`,
-> not directly on the static native bridge. `CAbiFitsIoCapability` is deliberately
-> thin adapter code that can be generated from, or backed by, the Team 1 ABI vtable.
-> Unit tests replace it with a fake.
+> not directly on the legacy static native bridge. `PrototypeFitsPluginApi` is deliberately
+> thin adapter code over the ST2 prototype plug-in's `idv_plugin_entry` and FITS_IO
+> vtable. Unit tests replace it with a fake.
 
 ### FitsPixelRange
 
@@ -99,23 +99,14 @@
 
 | Metric | Value | Limit | Verdict |
 |--------|-------|-------|---------|
-| WMC | **6** | ≤ 20 | pass |
+| WMC | **4** | ≤ 20 | pass |
 | DIT | **1** (implements IFitsMaskWriter) | ≤ 4 | pass |
 | NOC | 0 | ≤ 5 | pass |
-| CBO | **5** (IFitsIoCapability, ILogger, IClock, IFitsErrorLookup, FitsPixelRange) | ≤ 14 | pass |
-| RFC | **16** | ≤ 50 | pass |
+| CBO | **5** (IFitsIoCapability, ILogger, IFitsErrorLookup, FitsPixelRange, IdvRegionRequest) | ≤ 14 | pass |
+| RFC | **12** | ≤ 50 | pass |
 | LCOM | **0.08** | ≤ 0.5 | pass |
 
-### NativeInt32Handle (small helper)
-
-| Metric | Value | Limit | Verdict |
-|--------|-------|-------|---------|
-| WMC | 3 | ≤ 20 | pass |
-| CBO | 2 (Marshal, IDisposable) | ≤ 14 | pass |
-| RFC | 5 | ≤ 50 | pass |
-| LCOM | 0.00 | ≤ 0.5 | pass |
-
-### Interfaces (IFitsMaskWriter, ILogger, IClock, IFitsErrorLookup)
+### Interfaces (IFitsMaskWriter, IFitsIoCapability, ILogger, IFitsErrorLookup)
 
 Interfaces carry no instance behaviour; WMC counts method signatures only (weight 1 each).
 All pass all thresholds.
@@ -127,15 +118,14 @@ All pass all thresholds.
 | Class | WMC | CBO | RFC | LCOM | Unity dep | Memory safe |
 |-------|-----|-----|-----|------|-----------|-------------|
 | FitsReader (removed) | 105 | 8 | 74 | 1.00 | YES | NO |
-| IFitsIoCapability + CAbiFitsIoCapability (new) | adapter-only | 1-2 | 9 | n/a | no | n/a |
+| IFitsIoCapability + PrototypeFitsPluginApi (new) | adapter-only | 1-2 | adapter-only | n/a | no | n/a |
 | FitsPixelRange (new) | 7 | 3 | 9 | 0.00 | no | YES |
-| FitsMaskWriter (new) | 6 | 5 | 16 | 0.08 | no | YES |
-| NativeInt32Handle (new) | 3 | 2 | 5 | 0.00 | no | YES |
-| Interfaces ×5 (new) | ≤9 ea | 0 | interface-only | n/a | no | n/a |
+| FitsMaskWriter (new) | 4 | 5 | 12 | 0.08 | no | YES |
+| Interfaces ×4 (new) | ≤2 ea | 0 | interface-only | n/a | no | n/a |
 
 **Net change (excluding adapter-only code):**
-WMC: 105 → 16 (−89 in domain/logic classes)
-RFC: 74 → ≤ 28 across logic classes  
+WMC: 105 → 11 (−94 in domain/logic classes)
+RFC: 74 → ≤ 23 across logic classes
 LCOM: 1.00 → ≤ 0.08 in every logic class  
 Unity dependencies: **eliminated from all logic classes**  
 Memory leaks: **0** (all unmanaged allocations in IDisposable wrappers)
@@ -159,5 +149,5 @@ Memory leaks: **0** (all unmanaged allocations in IDisposable wrappers)
 |-------|--------|----------|
 | FitsMaskWriter | ≥ 70 % branch + line | NUnit pure-C# tests; fake IFitsIoCapability injected |
 | FitsPixelRange | ≥ 70 % | Test Dispose() path, double-dispose safety, finalizer warning |
-| CAbiFitsIoCapability / FitsNativeBridge | tracked, not in strict target | ABI/integration harness only |
+| PrototypeFitsPluginApi | tracked, not in strict target | ABI/integration harness only |
 | IFitsErrorLookup / FitsErrorLookup | ≥ 70 % | Unit test known + unknown status codes |

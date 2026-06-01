@@ -239,7 +239,8 @@ public class FitsReader       // [VIO-2] God class: 59 methods across 5 responsi
     }
 
     // Stubs required for the file to compile (actual DllImport declarations
-    // are in the real FitsReader.cs and in code/after-csharp/FitsNativeBridge.cs)
+    // are in the real legacy FitsReader.cs; the after-code replaces this bridge
+    // with PrototypeFitsPluginApi over the ST2 FITS_IO plug-in prototype.
     [DllImport("idavie_native")] static extern int FitsCreateFile(out IntPtr fptr, string filename, out int status);
     [DllImport("idavie_native")] static extern int FitsCloseFile(IntPtr fptr, out int status);
     [DllImport("idavie_native")] static extern int FitsFlushFile(IntPtr fptr, out int status);
