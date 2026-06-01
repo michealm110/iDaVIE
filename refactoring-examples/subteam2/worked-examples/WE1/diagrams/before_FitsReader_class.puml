@@ -1,0 +1,118 @@
+@startuml before_FitsReader_class
+title FitsReader — BEFORE refactoring\n(God class: 5 responsibilities, 59 methods, WMC=105, RFC=74, LCOM=1.0)
+
+skinparam classBackgroundColor #FFEEEE
+skinparam classBorderColor #CC0000
+skinparam classHeaderBackgroundColor #CC0000
+skinparam classHeaderFontColor white
+skinparam noteFontSize 11
+skinparam ArrowColor #CC0000
+
+class FitsReader {
+    ' ── Responsibility 1: P/Invoke ABI bridge (47 methods) ──────────────
+    + {static} FitsOpenFileReadOnly(out fptr, filename, out status) : int
+    + {static} FitsOpenFileReadWrite(out fptr, filename, out status) : int
+    + {static} FitsCreateFile(out fptr, filename, out status) : int
+    + {static} FitsCloseFile(fptr, out status) : int
+    + {static} FitsFlushFile(fptr, out status) : int
+    + {static} FitsGetHduCount(fptr, out hdunum, out status) : int
+    + {static} FitsGetHduType(fptr, out hdutype, out status) : int
+    + {static} FitsGetImageDims(fptr, out dims, out status) : int
+    + {static} FitsGetImageSize(fptr, dims, out naxes, out status) : int
+    + {static} FitsCreateImg(fptr, bitpix, naxis, naxes, out status) : int
+    + {static} FitsCopyHeader(infptr, outfptr, out status) : int
+    + {static} FitsCopyCubeSection(infptr, outfptr, section, out status) : int
+    + {static} FitsWriteSubImageInt16(fptr, cornerMin, cornerMax, array, out status) : int
+    + {static} FitsWriteNewCopySubImageInt16(newFileName, fptr, cMin, cMax, array, ts, out status) : int
+    + {static} FitsWriteHistory(fptr, history, out status) : int
+    + {static} FitsWriteKey(fptr, datatype, keyname, value, comment, out status) : int
+    + {static} FitsUpdateKey(fptr, datatype, keyname, value, comment, out status) : int
+    + {static} FitsDeleteKey(fptr, keyname, out status) : int
+    + {static} FitsMakeKeyN(keyroot, value, keyname, out status) : int
+    + {static} FitsReadKeyString(fptr, keyname, colname, comm, out status) : int
+    + {static} FitsReadKey(fptr, datatype, keyname, value, comm, out status) : int
+    + {static} FitsReadKeyN(fptr, keynum, keyname, keyvalue, comment, out status) : int
+    + {static} FitsReadSubImageFloat(fptr, dims, zAxis, startPix, finalPix, nelem, out array, out status) : int
+    + {static} FitsReadSubImageInt16(fptr, dims, zAxis, startPix, finalPix, nelem, out array, out status) : int
+    + {static} FitsCreateHdrPtrForAst(fptr, out header, out nkeys, out status) : int
+    + {static} CreateEmptyImageInt16(sizeX, sizeY, sizeZ, out array) : int
+    + {static} FreeFitsPtrMemory(pointerToDelete) : int
+    + {static} FreeFitsMemory(header, out status) : int
+    + {static} InsertSubArrayInt16(mainArray, mainArraySize, subArray, subArraySize, startIndex) : int
+    + {static} WriteMomentMap(mainFitsFile, fileName, imagePixelArray, xDims, yDims, mapNumber) : int
+    .. ++ 17 more DllImport methods ..
+    '
+    ' ── Responsibility 2: File lifecycle ─────────────────────────────────
+    + {static} FitsOpenFile(out fptr, filename, out status, isReadOnly) : int
+    '
+    ' ── Responsibility 3: Header extraction ──────────────────────────────
+    + {static} ExtractHeaders(fptr, out status) : IDictionary<string,string>
+    + {static} FitsTableGetColName(fitsPtr, col) : string
+    + {static} FitsTableGetColUnit(fitsPtr, col) : string
+    + {static} FitsTableGetColFormat(fitsPtr, col) : string
+    '
+    ' ── Responsibility 4: Mask persistence ───────────────────────────────
+    + {static} SaveSubMask(fitsPtr, maskData, firstPix, lastPix, fileName, exporting) : int
+    + {static} SaveNewInt16SubMask(cubeFitsPtr, maskData, firstPix, lastPix, fileName) : int
+    + {static} UpdateOldInt16SubMask(oldMaskPtr, maskDataToSave, firstPix, lastPix) : int
+    + {static} UpdateMaskVoxel(maskDataPtr, maskDims, location, value) : bool
+    + {static} <<Obsolete>> SaveMask(fitsPtr, maskData, maskDims, fileName) : int
+    + {static} <<Obsolete>> SaveNewInt16Mask(cubeFitsPtr, maskData, maskDataDims, fileName) : int
+    + {static} <<Obsolete>> UpdateOldInt16Mask(oldMaskPtr, maskDataToSave, maskDataDims) : int
+    '
+    ' ── Responsibility 5: Error handling ─────────────────────────────────
+    + {static} FitsErrorMessage(status) : string
+    + ErrorCodes : Dictionary<int,string>  {static readonly}
+    '
+    ' ── Nested enums (duplicated!) ────────────────────────────────────────
+    + enum HduType
+    + enum BitpixDataType
+    + enum HeaderDataType
+    + enum HDUType
+    + enum DataType
+}
+
+note right of FitsReader
+  **Memory leak (confirmed):**
+  SaveSubMask allocates fPix + lPix
+  via Marshal.AllocHGlobal but never
+  calls Marshal.FreeHGlobal on them.
+  Every call leaks 2 × (3 × sizeof(int)) bytes.
+
+  **Unity coupling:**
+  UnityEngine imported at line 26.
+  Debug.Log/LogError used directly in
+  SaveSubMask, UpdateOldInt16SubMask,
+  SaveNewInt16SubMask, ExtractHeaders.
+  Cannot run outside Unity Play-mode.
+
+  **CK Violations:**
+  WMC = 105  (limit 20)
+  RFC = 74   (limit 50)
+  LCOM = 1.0 (limit 0.5)
+end note
+
+class "UnityEngine.Debug" as Debug <<external>> {
+    + {static} Log(msg)
+    + {static} LogError(msg)
+    + {static} LogWarning(msg)
+}
+
+class "System.Runtime.InteropServices.Marshal" as Marshal <<external>> {
+    + {static} AllocHGlobal(size) : IntPtr
+    + {static} FreeHGlobal(ptr)
+    + {static} Copy(...)
+    + {static} WriteInt32(...)
+}
+
+FitsReader ..> Debug : <<calls>> 6 sites
+FitsReader ..> Marshal : <<calls>> AllocHGlobal\nnever FreeHGlobal
+
+class VolumeDataSet {
+    + FitsData : IntPtr
+    + FitsHeader : IntPtr
+}
+
+VolumeDataSet ..> FitsReader : <<depends directly>>\nno interface
+
+@enduml

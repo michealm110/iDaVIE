@@ -1,0 +1,98 @@
+@startuml before_VolumeDataSetRenderer_mask
+title VolumeDataSetRenderer — BEFORE refactoring\n(God class: WMC=142, CBO=44, LCOM=96%; mask methods embedded inside renderer)
+
+skinparam classBackgroundColor #FFEEEE
+skinparam classBorderColor #CC0000
+skinparam classHeaderBackgroundColor #CC0000
+skinparam classHeaderFontColor white
+skinparam noteFontSize 11
+skinparam ArrowColor #CC0000
+skinparam PackageBorderColor #AA0000
+skinparam PackageBackgroundColor #FFF0F0
+
+class VolumeDataSetRenderer <<MonoBehaviour>> {
+    ' ── Responsibility 1: Shader / render loop ───────────────────────────
+    + Update()                          ' line 1022 — CC 18
+    + OnRenderObject()                  ' line 1142
+    + RegenerateCubes()                 ' line 580
+    + ShiftColorMap()                   ' line 603
+
+    ' ── Responsibility 2: Coordinate maths (should be Unity-free) ────────
+    + ConvertWorldPositionToDataCubePosition()  ' line 616
+    + GetVoxelPositionDataSpace()               ' line 740
+    + GetVoxelPositionWorldSpace()              ' line 762
+
+    ' ── Responsibility 3: Cursor / region state ──────────────────────────
+    + SetCursorPosition()               ' line 639
+    + SetRegionPosition()               ' line 794
+    + ClearRegion()                     ' line 867
+
+    ' ── Responsibility 4: Mask editing (ST2 domain) ──────────────────────
+    + InitialiseMask()                  ' line 1158 — creates _maskDataSet, GPU texture
+    - PaintMask()                       ' line 1183 — reaches into _maskDataSet internals
+    + PaintCursor()                     ' line 1213
+    + FinishBrushStroke()               ' line 1230 — cross-calls MomentMapRenderer
+    + <b>SaveMask()</b>                 ' line 1290 — 90 lines, 3 branches, FitsReader static dep
+    + SaveSubCube()                     ' line 1261
+
+    ' ── Responsibility 5: Feature & selection ────────────────────────────
+    + SelectFeature(Vector3)            ' line 877
+    + CropToFeature()                   ' line 896
+
+    ' ── Shared state (causes LCOM=96%) ───────────────────────────────────
+    - _dataSet              : VolumeDataSet
+    - _maskDataSet          : VolumeDataSet
+    - _featureManager       : FeatureSetManager
+    - _momentMapRenderer    : MomentMapRenderer
+    - _maskFilePath         : string
+    .. + 35 more fields and methods ..
+}
+
+note right of VolumeDataSetRenderer
+  **Mask-group violations (§2.5 + §2.7 Refactor Plan):**
+
+  <b>SRP:</b> A renderer class handles CFITSIO file I/O,
+  GPU texture allocation, undo-stack management, and
+  toast notifications.  Five unrelated reasons to change.
+
+  <b>OCP:</b> SaveMask has three hardcoded branches
+  (new / save-copy / overwrite).  Adding a fourth mode
+  (e.g. export to cloud) requires editing this method.
+
+  <b>DIP:</b> SaveMask depends directly on the static
+  FitsReader class — no interface, no seam for tests.
+
+  <b>Don't Talk to Strangers:</b> PaintMask reaches two
+  levels deep: _maskDataSet.RegionCube.width/height/depth
+
+  <b>CK (whole class):</b>
+  WMC = 142  (limit 40)
+  CBO = 44   (limit 25)
+  LCOM = 96% (limit 50%)
+end note
+
+class FitsReader <<static>> {
+    + {static} SaveSubMask(...)
+    + {static} SaveNewInt16SubMask(...)
+    + {static} UpdateOldInt16SubMask(...)
+}
+
+class VolumeDataSet {
+    + RegionCube : Bounds
+    + SaveMask(fitsPtr, maskData, ...) : int
+}
+
+class MomentMapRenderer {
+    + CalculateMomentMaps()
+}
+
+class "UnityEngine.Debug" as Debug <<external>>
+class "ToastNotification" as Toast <<UI>>
+
+VolumeDataSetRenderer ..> FitsReader        : <<calls static (DIP violation)>>
+VolumeDataSetRenderer --> VolumeDataSet     : _maskDataSet (Don't Talk to Strangers)
+VolumeDataSetRenderer ..> MomentMapRenderer : <<cross-calls from FinishBrushStroke>>
+VolumeDataSetRenderer ..> Debug             : <<Debug.Log in domain code>>
+VolumeDataSetRenderer ..> Toast             : <<UI concern in SaveMask>>
+
+@enduml

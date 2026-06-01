@@ -1,0 +1,131 @@
+@startuml after_MaskEditService
+title MaskEditService — AFTER refactoring\n(Standalone service: WMC=14, CBO=7, LCOM=0.12; no Unity dependency)
+
+skinparam classBackgroundColor #EEFFEE
+skinparam classBorderColor #007700
+skinparam classHeaderBackgroundColor #007700
+skinparam classHeaderFontColor white
+skinparam interfaceBackgroundColor #E8F0FF
+skinparam interfaceBorderColor #0044CC
+skinparam noteFontSize 11
+skinparam ArrowColor #007700
+
+' ── Interfaces (ST2-owned) ────────────────────────────────────────────────
+
+interface IMaskMutationService <<iDaVIE.Data>> {
+    + ApplyBrush(stroke : BrushStroke)
+    + FinishStroke()
+    + PaintPolygon(axis, sliceIndex, polygon, config)
+    + Undo()
+    + Redo()
+    + InitialiseMask()
+    + <b>SaveMask(overwrite : bool) : int</b>
+    + GetMaskedSources() : IReadOnlyList<SourceEntry>
+    --
+    + MaskMode    : MaskMode
+    + DisplayMask : bool
+    + NewSourceId : short
+    + CursorSource : short {readonly}
+}
+
+interface IFitsMaskWriter <<iDaVIE.Data>> {
+    + SaveSubMask(fitsPtr, maskData,\n  firstPix, lastPix, fileName, exporting) : int
+    + UpdateMaskVoxel(maskDataPtr, maskDims,\n  location, value) : bool
+}
+
+interface IMaskStateCapture <<iDaVIE.Data>> {
+    + Capture() : MaskStateDto
+    + Restore(dto : MaskStateDto)
+}
+
+' ── MaskEditService ───────────────────────────────────────────────────────
+
+class MaskEditService {
+    - _maskWriter   : IFitsMaskWriter
+    - _maskBuffer   : IntPtr
+    - _maskFilePath : string
+    - _undoStack    : Stack<MaskSnapshot>
+    - _redoStack    : Stack<MaskSnapshot>
+    - _dims         : (long X, long Y, long Z)
+    --
+    + MaskEditService(maskWriter : IFitsMaskWriter)
+    + InitialiseMask()
+    + ApplyBrush(stroke)
+    + FinishStroke()
+    + PaintPolygon(axis, sliceIndex, polygon, config)
+    + Undo()
+    + Redo()
+    + <b>SaveMask(overwrite : bool) : int</b>
+    + GetMaskedSources() : IReadOnlyList<SourceEntry>
+    + Capture() : MaskStateDto
+    + Restore(dto)
+}
+
+note right of MaskEditService
+  <b>WMC=14, CBO=7, RFC=22, LCOM=0.12</b>
+
+  No UnityEngine import.
+  Fully unit-testable in pure C#.
+  Coverage target ≥ 70 % (domain class rule).
+
+  <b>SRP:</b> One class owns the mask lifecycle —
+  allocation, editing, persistence, undo.  No
+  shader binding, no cursor state, no UI.
+
+  <b>OCP:</b> SaveMask delegates to IFitsMaskWriter;
+  adding a new save mode means adding a new
+  IFitsMaskWriter implementation, not editing
+  this class.
+
+  <b>DIP:</b> Depends on IFitsMaskWriter abstraction,
+  not on static FitsReader.
+
+  <b>GRASP Creator:</b> MaskEditService creates and
+  owns the mask buffer — it has the data needed
+  to do so.  VolumeDataSetRenderer no longer
+  acts as an improper creator.
+end note
+
+MaskEditService ..|> IMaskMutationService
+MaskEditService ..|> IMaskStateCapture
+MaskEditService --> IFitsMaskWriter : <<uses>>
+
+' ── FitsMaskWriter (from WE1) ─────────────────────────────────────────────
+
+class FitsMaskWriter <<from WE1>> {
+    + SaveSubMask(...)
+    + UpdateMaskVoxel(...)
+}
+
+FitsMaskWriter ..|> IFitsMaskWriter
+
+' ── VolumeDataSetRenderer (trimmed) ──────────────────────────────────────
+
+class VolumeDataSetRenderer <<MonoBehaviour>> {
+    - _maskService : IMaskMutationService
+    --
+    + Update()
+    + OnRenderObject()
+    + SetCursorPosition()
+    + FinishBrushStroke()
+    .. shader / render / coordinate methods ..
+}
+
+note bottom of VolumeDataSetRenderer
+  <b>After refactor:</b>
+  WMC ≈ 117 (−25)
+  CBO ≈ 41  (−3)
+
+  No longer owns mask buffer, mask file path,
+  or undo stack.  Delegates all mask operations
+  to IMaskMutationService.
+
+  FinishBrushStroke() now calls
+  _maskService.FinishStroke() and fires an
+  event for MomentMapRenderer — no direct
+  cross-call coupling.
+end note
+
+VolumeDataSetRenderer --> IMaskMutationService : <<depends on interface>>
+
+@enduml

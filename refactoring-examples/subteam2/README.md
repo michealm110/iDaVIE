@@ -9,8 +9,18 @@ It demonstrates:
 - an optional CFITSIO-backed FITS adapter plug-in in `fits_cfitsio_plugin`;
 - a small `IDV_CAPABILITY_STATISTICS` implementation in `stats_plugin`;
 - a `dlopen`-based conformance harness that loads both plug-ins without Unity.
+- worked refactoring examples under `worked-examples/`, including a `FitsReader.SaveSubMask` memory-ownership example and a supporting `MaskEditService` extraction example.
 
 This is a refactoring example, not a production replacement for `idavie_native`.
+
+## Worked Examples
+
+The worked examples live in `worked-examples/`:
+
+- `WE1`: primary assignment-aligned `FitsReader.SaveSubMask` before/after example, including unmanaged-memory ownership and CK metric deltas.
+- `WE2`: supporting mask-editing boundary example that extracts `MaskEditService` from `VolumeDataSetRenderer`.
+
+The assignment still calls for a WCS pure-function plug-in worked example. `WE2` is useful supporting evidence, but it should not silently replace the WCS example without an explicit justification.
 
 ## Build
 

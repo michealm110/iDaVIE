@@ -1,0 +1,174 @@
+@startuml after_FitsReader_class
+title FitsReader — AFTER refactoring\n(4 focused classes; WMC per class ≤ 47; all pass RFC/LCOM; no Unity dependency)
+
+skinparam classBackgroundColor #EEFFEE
+skinparam classBorderColor #007700
+skinparam classHeaderBackgroundColor #007700
+skinparam classHeaderFontColor white
+skinparam interfaceBackgroundColor #E8F0FF
+skinparam interfaceBorderColor #0044CC
+skinparam noteFontSize 11
+skinparam ArrowColor #007700
+
+' ── Interfaces ───────────────────────────────────────────────────────────
+
+interface IFitsMaskWriter {
+    + SaveSubMask(fitsPtr, maskData,\n  firstPix, lastPix, fileName, exporting) : int
+    + UpdateMaskVoxel(maskDataPtr, maskDims,\n  location, value) : bool
+}
+
+interface ILogger <<domain abstraction>> {
+    + Log(message : string)
+    + Error(message : string)
+    + Warning(message : string)
+}
+
+interface IClock <<domain abstraction>> {
+    + UtcNow : DateTime
+}
+
+interface IFitsErrorLookup <<domain abstraction>> {
+    + Describe(statusCode : int) : string
+}
+
+' ── FitsPixelRange: owns unmanaged memory ────────────────────────────────
+
+class FitsPixelRange <<sealed>> {
+    + FirstPixPtr : IntPtr  {readonly}
+    + LastPixPtr  : IntPtr  {readonly}
+    - _disposed   : bool
+    --
+    + FitsPixelRange(firstPix : int[], lastPix : int[])
+    + Dispose()
+    # ~FitsPixelRange()
+}
+
+note right of FitsPixelRange
+  **WMC=4, CBO=3, RFC=7, LCOM=0.0**
+
+  Implements IDisposable.
+  Allocates fPix + lPix in constructor.
+  Disposes both in Dispose() — guaranteed
+  via using-block or finalizer fallback.
+  Fixes the production memory leak.
+
+  GRASP Information Expert: only object
+  that knows both int[] and IntPtr form
+  of the pixel range.
+end note
+
+FitsPixelRange ..|> "System.IDisposable"
+
+' ── FitsNativeBridge: P/Invoke declarations only ─────────────────────────
+
+class FitsNativeBridge <<static>> {
+    + {static} FitsOpenFileReadOnly(out fptr, filename, out status) : int
+    + {static} FitsOpenFileReadWrite(out fptr, filename, out status) : int
+    + {static} FitsCreateFile(out fptr, filename, out status) : int
+    + {static} FitsCloseFile(fptr, out status) : int
+    + {static} FitsFlushFile(fptr, out status) : int
+    + {static} FitsGetHduCount(fptr, out hdunum, out status) : int
+    + {static} FitsGetHduType(fptr, out hdutype, out status) : int
+    + {static} FitsGetImageDims(fptr, out dims, out status) : int
+    + {static} FitsGetImageSize(fptr, dims, out naxes, out status) : int
+    + {static} FitsCreateImg(fptr, bitpix, naxis, naxes, out status) : int
+    + {static} FitsCopyHeader(infptr, outfptr, out status) : int
+    + {static} FitsWriteSubImageInt16(fptr, cornerMin, cornerMax, array, out status) : int
+    + {static} FitsWriteNewCopySubImageInt16(newFileName, fptr, cMin, cMax, array, ts, out status) : int
+    + {static} FitsWriteHistory(fptr, history, out status) : int
+    + {static} FitsWriteKey(fptr, datatype, keyname, value, comment, out status) : int
+    + {static} FitsUpdateKey(fptr, datatype, keyname, value, comment, out status) : int
+    + {static} FitsDeleteKey(fptr, keyname, out status) : int
+    + {static} FitsReadKeyString(fptr, keyname, colname, comm, out status) : int
+    + {static} FitsReadKey(fptr, datatype, keyname, value, comm, out status) : int
+    + {static} FitsReadKeyN(fptr, keynum, keyname, keyvalue, comment, out status) : int
+    + {static} FitsReadSubImageFloat(fptr, dims, zAxis, startPix, finalPix, nelem, out array, out status) : int
+    + {static} FitsReadSubImageInt16(fptr, dims, zAxis, startPix, finalPix, nelem, out array, out status) : int
+    + {static} FitsCreateHdrPtrForAst(fptr, out header, out nkeys, out status) : int
+    + {static} FreeFitsPtrMemory(pointerToDelete) : int
+    + {static} FreeFitsMemory(header, out status) : int
+    .. ++ 22 more DllImport stubs ..
+}
+
+note bottom of FitsNativeBridge
+  **WMC=47, CBO=1, RFC=47, LCOM=1.0***
+
+  *LCOM=1.0 is a documented trade-off (ADR-04):
+  static P/Invoke bridge cannot share instance
+  state. Acceptable for Adapter boundaries.
+
+  No logic. No Unity import.
+  All methods are [DllImport("idavie_native")].
+  GRASP Protected Variations: shields the rest
+  of the layer from CFITSIO ABI changes.
+end note
+
+' ── FitsMaskWriter: SaveSubMask logic, Unity-free ────────────────────────
+
+class FitsMaskWriter {
+    - _logger      : ILogger
+    - _clock       : IClock
+    - _errorLookup : IFitsErrorLookup
+    --
+    + FitsMaskWriter(logger, clock, errorLookup)
+    + SaveSubMask(fitsPtr, maskData,\n  firstPix, lastPix, fileName, exporting) : int
+    + UpdateMaskVoxel(maskDataPtr, maskDims,\n  location, value) : bool
+    - SaveNewSubMaskInternal(fitsPtr, maskData, range, fileName) : int
+    - UpdateSubMaskInternal(fitsPtr, maskData, range) : int
+}
+
+note right of FitsMaskWriter
+  **WMC=6, CBO=5, RFC=16, LCOM=0.08**
+
+  No UnityEngine import.
+  Fully unit-testable in pure C#.
+  Coverage target ≥ 70 % (domain class rule).
+
+  DIP: depends on ILogger/IClock/IFitsErrorLookup,
+  not on concrete UnityEngine.Debug or DateTime.Now.
+end note
+
+FitsMaskWriter ..|> IFitsMaskWriter
+FitsMaskWriter --> ILogger
+FitsMaskWriter --> IClock
+FitsMaskWriter --> IFitsErrorLookup
+FitsMaskWriter ..> FitsNativeBridge : <<calls static>>
+FitsMaskWriter ..> FitsPixelRange   : <<creates, using>>
+
+' ── Concrete implementations (Unity-side) ────────────────────────────────
+
+class UnityLogger <<Unity adapter>> {
+    + Log(message)
+    + Error(message)
+    + Warning(message)
+}
+
+class SystemClock {
+    + UtcNow : DateTime
+}
+
+class FitsErrorLookup {
+    - _errorCodes : Dictionary<int,string>
+    + Describe(statusCode) : string
+}
+
+note bottom of FitsErrorLookup
+  Describe() returns a safe fallback
+  ("Unknown FITS error #N") if the status
+  code is not in the dictionary.
+  Fixes the KeyNotFoundException bug.
+end note
+
+UnityLogger ..|> ILogger
+SystemClock  ..|> IClock
+FitsErrorLookup ..|> IFitsErrorLookup
+
+' ── Caller ───────────────────────────────────────────────────────────────
+
+class VolumeDataSet {
+    - _maskWriter : IFitsMaskWriter
+}
+
+VolumeDataSet --> IFitsMaskWriter : <<depends on interface\n(not static class)>>
+
+@enduml
