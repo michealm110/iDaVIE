@@ -262,30 +262,13 @@ Manifest: `plugin_id: "za.ac.idia.idavie.source_finding"`, capability `0x5352434
 
 **GRASP Information Expert / Protected Variations:** Each plug-in owns domain knowledge. `idv_coordinate_context_t` decouples source finding from AST. `idv_downsample_strategy_t` is a future variation point.
 
-**CK Metrics (Refactored, Henderson-Sellers LCOM):** Stats: WMC=7, CBO=2, LCOM=0.08. Downsample: WMC=3, CBO=1, LCOM=0.05. SourceFind: WMC=4, CBO=1, LCOM=0.06. All within target ≤0.5. Legacy: WMC=16, CBO=5, LCOM=0.85 (H-S; was CK=8).
+**CK targets:** each plug-in is designed to the NFR-ANA-1/2 thresholds (incl. Henderson-Sellers LCOM ≤ 0.5); measured before/after CK deltas live in the worked examples and the Quality Guild dashboard.
 
 ---
 
 ## 8. Worked Refactoring Example
 
-**Before** (legacy `DataCropAndDownsample`): 13-parameter function with 1-based coords, `bool maxDownsampling`, raw `float**` return, separate `MaskCropAndDownsample` duplicating logic, `delete[] (void*)` UB.
-
-**After** (v2 vtable call):
-
-```c
-idv_downsample_request_t request = {0};
-request.struct_size = sizeof(request);
-request.crop_start[0] = 100;  request.crop_end[0] = 500;  request.factor[0] = 4;
-request.strategy = IDV_DOWNSAMPLE_AVERAGE;
-request.output_type = IDV_SCALAR_FLOAT32;
-idv_buffer_handle_t output = NULL;
-idv_status_t status = vtable->downsample(plugin, &input_view, &request, &output);
-// Query with get_buffer_info, use, then release_buffer
-```
-
-Improvements: 0-based half-open intervals, self-describing output, extensible strategy enum, unified float/mask path, typed lifecycle, cancellation. **CK (downsample):** WMC 16->3 (-81%), CBO 5->1 (-80%), LCOM 8->1 (-88%).
-
-**AST decoupling** (`GetSourceStats`): Legacy directly calls `astTranN` (hard link-time dep). Refactored receives an `idv_coordinate_context_t` whose `frame` handle is produced by the WCS plug-in and mediated by the kernel. The plug-in calls the WCS vtable's `transform_points` through a kernel-provided callback — no AST include/link, graceful NaN on NULL context, mockable for testing. If `coordinates` is NULL, source stats degrade to channel-space (no velocity/W20).
+The worked refactoring examples for the data-operation plug-ins — the legacy 13-parameter `DataCropAndDownsample` refactored into the typed `downsample` vtable call, and the `GetSourceStats` AST-decoupling via an injected `idv_coordinate_context_t` — with their dependency graphs and CK metric deltas, are a **separate deliverable** in [`../refactoring-examples/subteam2/`](../refactoring-examples/subteam2/README.md) (`src/stats_plugin.cpp`). The AST-decoupling design rationale is recorded in Sec. 7 and in the Design Document (D4). Per the deliverables-map boundary rules, worked-example code and CK deltas live there and in the Quality Guild dashboard, not in this appendix.
 
 ---
 

@@ -13,7 +13,7 @@
 This document specifies the design for refactoring the legacy `AstTool` native code (in the monolithic `idavie_native` DLL) into a micro-kernel plug-in conforming to the iDaVIE Plug-in ABI Contract (ST1). The plug-in registers `WCS_TRANSFORM` (ID `0x57435320`) and wraps Starlink AST for FITS header parsing, bidirectional pixel/world transforms, spectral frame support, coordinate formatting, distance computation, and attribute queries. It replaces `ast_tool.cpp` (477 lines), `ast_tool.h`, and `AstTool.cs`. **ADR-006:** MUST NOT depend on CFITSIO, Unity, or compute statistics; MUST NOT leak AST pointers; MUST be independently loadable.
 
 ## 2. Traceability to Assignment Brief
-**ISO 25010 Maintainability:** Modularity (independent library, single-responsibility modules), Reusability (only `idavie_plugin.h` + AST), Analysability (no global state, CK metrics quantified), Modifiability (AST behind adapter; `struct_size` versioning), Testability (C ABI tests, published WCS reference values). **SWEBOK v4 Ch.3:** Abstraction (opaque handles), Separation of Concerns (six modules), Encapsulation (AST types never cross ABI), Coupling minimisation (CBO 8->2), Cohesion maximisation (LCOM 0.74->0.05), Uniformity (`(plugin,handle,request,out)->idv_status_t`), Completeness (all legacy functions mapped).
+**ISO 25010 Maintainability:** Modularity (independent library, single-responsibility modules), Reusability (only `idavie_plugin.h` + AST), Analysability (no global state, CK metrics quantified), Modifiability (AST behind adapter; `struct_size` versioning), Testability (C ABI tests, published WCS reference values). **SWEBOK v4 Ch.3:** Abstraction (opaque handles), Separation of Concerns (six modules), Encapsulation (AST types never cross ABI), Coupling minimisation, Cohesion maximisation, Uniformity (`(plugin,handle,request,out)->idv_status_t`), Completeness (all legacy functions mapped).
 
 ## 3. Requirements
 ### 3.1 Functional Requirements
@@ -160,72 +160,11 @@ typedef struct idv_wcs_transform_v1_s {
 
 **Protected Variations (GRASP)** -- All AST calls localised in `ast_adapter.c`; other modules protected from AST changes or library substitution.
 
-**CK Metrics:** WMC 32->4-8/module, CBO 8->2, LCOM 0.74->0.05, RFC 35->6-10/module.
+**CK targets:** each module is designed to the NFR-ANA-1/2 thresholds; measured before/after CK deltas live in the worked examples and the Quality Guild dashboard.
 
 ## 8. Worked Refactoring Example
-### 8.1 Before: Legacy Transform3D
-```cpp
-/* ast_tool.cpp lines 350-380 -- single-point, exception-unsafe */
-int Transform3D(AstFrameSet* frameSetPtr, double xIn, double yIn, double zIn,
-                const int forward, double* xOut, double* yOut, double* zOut) {
-    if (!frameSetPtr) return -1;
-    int nDims = astGetI(frameSetPtr, "Naxes");
-    double *input = new double[nDims];   // std::bad_alloc risk across ABI
-    double *output = new double[nDims];
-    input[0]=xIn; input[1]=yIn; input[2]=zIn;
-    for (int i=3; i<nDims; i++) input[i]=1;
-    astTranN(frameSetPtr, 1, nDims, 1, input, forward, nDims, 1, output);
-    if (!astOK) { astClearStatus; delete[] input; delete[] output; return -1; }
-    *xOut=output[0]; *yOut=output[1]; *zOut=output[2];
-    delete[] input; delete[] output; return 0;
-}
-```
 
-Problems: `new[]` throws across ABI (UB), single-point O(N) overhead, raw `AstFrameSet*` crosses ABI, ad-hoc `-1` errors, boolean `forward` flag.
-
-### 8.2 After: Refactored transform_points
-```c
-/* wcs_transform.c */
-static idv_status_t IDV_CALL impl_transform_points(
-    idv_plugin_handle_t plugin, idv_coordinate_frame_handle_t frame,
-    const idv_coordinate_transform_request_t* request, idv_buffer_handle_t* out_points) {
-    if (!frame || !request || !out_points) return IDV_STATUS_INVALID_ARGUMENT;
-    if (request->struct_size < sizeof(*request)) return IDV_STATUS_VERSION_MISMATCH;
-    if (request->point_count == 0 || !request->input_points) return IDV_STATUS_INVALID_ARGUMENT;
-    wcs_frame_context_t* ctx = (wcs_frame_context_t*)frame;
-    if (ctx->magic != 0x57435346u) return IDV_STATUS_INVALID_ARGUMENT;
-
-    int forward; AstFrameSet* fs = ctx->frameset;
-    switch (request->from_space) {
-        case IDV_COORDINATE_PIXEL:
-            if (request->to_space != IDV_COORDINATE_WORLD) return IDV_STATUS_UNSUPPORTED;
-            forward = 1; break;
-        case IDV_COORDINATE_WORLD:
-            if (request->to_space == IDV_COORDINATE_PIXEL) forward = 0;
-            else if (request->to_space == IDV_COORDINATE_WORLD)
-                return impl_normalise_points(ctx, request, out_points);
-            else return IDV_STATUS_UNSUPPORTED;
-            break;
-        case IDV_COORDINATE_SPECTRAL:
-        case IDV_COORDINATE_ALTERNATE_SPECTRAL: {
-            int is_fwd = (request->from_space == IDV_COORDINATE_SPECTRAL);
-            idv_coordinate_space_t expect = is_fwd ? IDV_COORDINATE_ALTERNATE_SPECTRAL : IDV_COORDINATE_SPECTRAL;
-            if (request->to_space != expect) return IDV_STATUS_UNSUPPORTED;
-            if (!ctx->alt_spec_set) return IDV_STATUS_PRECONDITION_FAILED;
-            fs = ctx->alt_spec_set; forward = is_fwd; break; }
-        default: return IDV_STATUS_INVALID_ARGUMENT;
-    }
-    output_buffer_t* buf = buffer_alloc(request->point_count, ctx->axis_count);
-    if (!buf) return IDV_STATUS_OUT_OF_MEMORY;
-    idv_status_t st = ast_adapter_transform_batch(fs, ctx->axis_count,
-        request->point_count, request->input_points, buf->data, forward);
-    if (st != IDV_STATUS_OK) { buffer_free(buf); return st; }
-    *out_points = (idv_buffer_handle_t)buf;
-    return IDV_STATUS_OK;
-}
-```
-
-Improvements: pure C/`malloc` (no exceptions), N-point batch (O(1) overhead), opaque handle with magic validation, typed `idv_status_t` codes, explicit `from_space`/`to_space` semantics, plugin-owned buffer. NCP fix separated into `wcs_context.c::apply_ncp_to_sin_fix()` using `strstr`/`memcpy` (no `std::regex`). CK metrics for `wcs_transform.c`: WMC 6 (-81%), CBO 2 (-75%), LCOM 0.05 (-93%), RFC 8 (-77%).
+The worked refactoring example for the WCS plug-in — the legacy single-point, exception-unsafe `Transform3D` refactored into the batched `impl_transform_points` (opaque handle, typed `idv_status_t`, plug-in-owned buffer), with its dependency graph and CK metric deltas — is a **separate deliverable** in [`../refactoring-examples/subteam2/`](../refactoring-examples/subteam2/README.md). Per the deliverables-map boundary rules, worked-example code and CK deltas live there and in the Quality Guild dashboard, not in this appendix.
 
 ## 9. Memory Ownership Model
 | Function | Input Ownership | Output Ownership | Allocation |

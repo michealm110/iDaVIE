@@ -253,53 +253,11 @@ ABI rules: all structs begin with `uint32_t struct_size`; no C++ types; fixed-wi
 
 ## 7. Design Principles and Patterns
 
-**SRP (Sec. 3.1.3--4):** 10 modules averaging WMC=5.1, CBO=1.9, LCOM~0.08, RFC~7.4 (legacy: 36/8+/0.78/52). **Adapter (Sec. 3.2.2):** `cfitsio_adapter.c` wraps all CFITSIO; replacing it requires changes only here. **Facade:** vtable modules validate and delegate; internals can change without ABI impact. **Strategy:** `region_reader.c` dispatches chunked vs contiguous reads; future strategies plug in transparently. **Information Expert:** each module owns its data (`cfitsio_adapter`=`fitsfile*`, `header_bridge`=spectral type table, `buffer_pool`=allocation registry). **Protected Variations (Sec. 3.1.5):** CFITSIO instability encapsulated behind stable adapter. **Uniformity (Sec. 3.1.9):** all vtable functions share the same parameter/return pattern.
+**SRP (Sec. 3.1.3--4):** the god-class is split into 10 single-responsibility modules, each designed to the NFR-ANA-1/2 CK targets (measured deltas in the worked examples and the Quality Guild dashboard). **Adapter (Sec. 3.2.2):** `cfitsio_adapter.c` wraps all CFITSIO; replacing it requires changes only here. **Facade:** vtable modules validate and delegate; internals can change without ABI impact. **Strategy:** `region_reader.c` dispatches chunked vs contiguous reads; future strategies plug in transparently. **Information Expert:** each module owns its data (`cfitsio_adapter`=`fitsfile*`, `header_bridge`=spectral type table, `buffer_pool`=allocation registry). **Protected Variations (Sec. 3.1.5):** CFITSIO instability encapsulated behind stable adapter. **Uniformity (Sec. 3.1.9):** all vtable functions share the same parameter/return pattern.
 
 ## 8. Worked Refactoring Example
 
-**Before** (legacy `FitsReadSubImageFloat`, lines 463--546, key excerpt showing the leak):
-
-```cpp
-float* dataarray = new float[nelem];                    // allocated here
-for (long z = startPix[zAxis]; z <= finalPix[zAxis]; z += slicesInChunk) {
-    long* sliceStartPix = new long[dims];               // per-iteration heap alloc
-    long* sliceFinalPix = new long[dims];
-    if (fits_read_subset(...) != 0) {
-        delete[] sliceStartPix; delete[] sliceFinalPix;
-        return success;                                  // BUG: dataarray LEAKED
-    }
-    delete[] sliceStartPix; delete[] sliceFinalPix;
-}
-*array = dataarray;
-```
-
-**After** (refactored across `fits_io_vtable.c` and `region_reader.c`):
-
-```c
-/* fits_io_vtable.c -- facade: validate then delegate */
-static idv_status_t IDV_CALL impl_read_region_f32(
-    idv_plugin_handle_t plugin, idv_fits_file_handle_t file,
-    const idv_region_request_t* request, float** out_voxels, int64_t* out_voxel_count) {
-    if (!file || !request || !out_voxels || !out_voxel_count)
-        return IDV_STATUS_INVALID_ARGUMENT;
-    return region_read_f32(((plugin_state_t*)plugin)->services,
-                           (file_entry_t*)file, request, out_voxels, out_voxel_count);
-}
-/* region_reader.c -- strategy dispatch, leak-free */
-idv_status_t region_read_f32(const idv_host_services_t* svc, file_entry_t* entry,
-    const idv_region_request_t* req, float** out_voxels, int64_t* out_count) {
-    int64_t total = region_voxel_count(req);
-    float* buf = (float*)buffer_pool_alloc(total * sizeof(float));
-    if (!buf) return IDV_STATUS_OUT_OF_MEMORY;
-    idv_status_t st = needs_chunking(req)
-        ? chunked_read_f32(svc, entry, req, buf, total)
-        : contiguous_read_f32(entry, req, buf, total);
-    if (st != IDV_STATUS_OK) { buffer_pool_free(buf); return st; }  // no leak
-    *out_voxels = buf; *out_count = total; return IDV_STATUS_OK;
-}
-```
-
-Leak fixed, heap churn eliminated, CFITSIO confined to adapter, cancellation added. Per-module CK: WMC~5, CBO=2, RFC~8 (legacy: 36/8+/52).
+The worked refactoring example for FitsReader — the legacy `FitsReadSubImageFloat` leak refactored into the leak-free `region_read_f32` path across `fits_io_vtable.c`/`region_reader.c`, with its dependency graph and CK metric deltas — is a **separate deliverable** in [`../refactoring-examples/subteam2/`](../refactoring-examples/subteam2/README.md) (`src/fits_cfitsio_plugin.cpp`, `cfitsio_adapter.*`). Per the deliverables-map boundary rules, worked-example code and CK deltas live there and in the Quality Guild dashboard, not in this appendix.
 
 ## 9. Memory Ownership Model
 
