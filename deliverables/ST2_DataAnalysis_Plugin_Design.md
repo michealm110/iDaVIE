@@ -1,14 +1,5 @@
 # ST2 Plug-in Design Document: DataAnalysis Refactoring
 
-**Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
-**Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.1 | **Date:** 31 May 2026 | **Status:** Final
-**Reference standards:** ISO/IEC 25010:2023, SWEBOK v4 (Ch. 3 Software Design)
-**ABI baseline:** iDaVIE Plug-in ABI Contract (Sub-team 1)
-**Role:** Detailed appendix to the [ST2 Design Document](ST2_Design_Document.md) (Sec. 3.3); requirements baseline in the [ST2 Requirements Document](ST2_Requirements_Document.md). Status codes, error model, ownership and threading classifications are the ABI Contract's (ST1).
-
----
-
 ## 1. Overview
 
 This document specifies refactoring of the legacy `DataAnalysis` native code from the monolithic `idavie_native` DLL into three independently loadable C/C++ micro-kernel plug-ins conforming to the iDaVIE Plug-in ABI Contract (ST1).
@@ -42,6 +33,8 @@ This document specifies refactoring of the legacy `DataAnalysis` native code fro
 ---
 
 ## 3. Requirements
+
+*These per-function requirements elaborate the FR groups in the Requirements Document Sec. 4; that document remains the single source of requirements.*
 
 ### 3.1 Statistics (STAT)
 
@@ -383,7 +376,3 @@ Conformance tests run without Unity/SteamVR via `dlopen`/`LoadLibrary`. CI: Wind
 | Rendering: downsampled buffers must be renderer-ready (ST3 response) — Z-major, tightly packed, normalised to RFloat/RHalf; mask labels in [0,255] (<=254 sources); <=2048/axis, <=368 MB/cube. See Design Doc D5/D6. | ST3 (Rendering) | Agreed |
 
 **Provided:** Three plug-in shared libraries, JSON manifests, conformance test suite.
-
----
-
-*End of document.*

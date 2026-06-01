@@ -1,10 +1,5 @@
 # ST2 Plug-in Design Document: FitsReader
 
-**Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
-**Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.1 | **Date:** 31 May 2026 | **Status:** Final
-**Role:** Detailed appendix to the [ST2 Design Document](ST2_Design_Document.md) (Sec. 3.1); requirements baseline in the [ST2 Requirements Document](ST2_Requirements_Document.md). Status codes, error model, ownership and threading classifications are the iDaVIE Plug-in ABI Contract's (ST1); this document applies them.
-
 ## 1. Overview
 
 Refactors legacy `FitsReader` (`fits_reader.cpp` ~968 LoC, `.h` ~251, `FitsReader.cs` ~731 with 40+ DllImports) into a micro-kernel plug-in (iDaVIE Plug-in ABI Contract, ST1). Exposes `FITS_IO` and `FITS_EXTENSIONS` via C ABI vtables. Resolves coupling, testability, modifiability, hot-reload, and portability problems of the monolithic `idavie_native` DLL.
@@ -14,6 +9,8 @@ Refactors legacy `FitsReader` (`fits_reader.cpp` ~968 LoC, `.h` ~251, `FitsReade
 ISO/IEC 25010:2023 maintainability (NFR drivers: ST2 Requirements Document Sec. 5; SWEBOK v4 Ch.3 design principles cited inline): **Modularity** -- standalone library, two capabilities, SRP modules (Sec. 3.1.4--5). **Analysability** -- structured errors, host logging, traceable deps. **Modifiability** -- CFITSIO behind adapter (Sec. 3.1.7), strategy pattern, `struct_size` guards. **Testability** -- no Unity deps, vtable via `dlopen`. **Reusability** -- adapter/header bridge reusable (Sec. 3.1.6).
 
 ## 3. Requirements
+
+*These per-function requirements elaborate the FR groups in the Requirements Document Sec. 4; that document remains the single source of requirements.*
 
 ### Functional Requirements
 
@@ -47,6 +44,8 @@ NFR-1: Independent load/unload, no state after `shutdown()`. NFR-2: SRP modules,
 ## 5. Architecture
 
 **Capabilities:** `FITS_IO` (0x46495453), `FITS_EXTENSIONS` (0x46495458). **Identity:** `za.ac.idia.idavie.fits_reader`, v1.0.0, contract v2.0.0, LGPL-3.0-or-later. **Modules:** `entry.c` (lifecycle), `fits_io_vtable.c`/`fits_ext_vtable.c` (facades), `cfitsio_adapter.c` (sole CFITSIO wrapper), `region_reader.c` (chunking), `header_bridge.c` (WCS/AST), `table_reader.c`, `mask_writer.c`, `buffer_pool.c` (slab cache), `error_map.c`.
+
+**Brief Sec. 6.2 SRP-split mapping:** the brief's named concerns map onto these modules — *parsing* → `cfitsio_adapter.c` + `header_bridge.c`; *indexing* → `region_reader.c` and `fits_ext_vtable.c` (region / HDU indexing); *caching* → `buffer_pool.c` (slab cache); *axis selection* → `region_reader.c` region requests + `header_bridge.c` spectral-axis handling.
 
 ```
 entry.c -> fits_io_vtable.c -> {cfitsio_adapter, region_reader, table_reader,
@@ -307,7 +306,4 @@ Unit (per-module, Google Test), integration (full vtable sequences, synthetic FI
 | D-3 | ST1->ST2 | Conformance test harness | Yes |
 | D-6/7 | ST3<->ST2 | Texture handoff agreed (ST3 response): `read_region_f32` output is RFloat-ready; renderer expects Z-major, tightly-packed, contiguous buffers; `int16`/`int32` typed reads normalised to float before texture handoff; <=2048 voxels/axis. See Design Doc D5/D6. | Resolved |
 | P-1/3/5 | ST2->Others | Contract feedback; buffer metadata; reference implementation | -- |
-
----
-
-*Owner: ST2 (Apaties IV, Team Beta). SWEBOK v4 Ch.3; ISO/IEC 25010:2023 Sec. 4.2.6.*
+s

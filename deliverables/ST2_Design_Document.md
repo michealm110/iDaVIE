@@ -1,11 +1,4 @@
-# ST2 Sub-team Design Document: Data I/O and FITS/WCS Plug-ins
-
-**Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
-**Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.0 | **Date:** 31 May 2026 | **Status:** Final
-**Reference standards:** SWEBOK v4 Ch.3 (Software Design); ISO/IEC 25010:2023 (Maintainability); iDaVIE Plug-in ABI Contract (ST1)
-
----
+# ST2 Design Document
 
 ## 1. Overview and Scope
 
@@ -205,7 +198,3 @@ These follow the contract's models (ST1); only ST2-specific choices are recorded
 | ST2 → Host | Client | C# interop layer replacing `FitsReader.cs`/`AstTool.cs`/`DataAnalysis.cs` | Not started |
 
 Open requirements issues (DEP-08, the no-data status code) are tracked in the requirements document Sec. 8 and the integration risk register.
-
----
-
-*Document owner: Sub-team 2 (Apaties IV, Team Beta). Review: ST1 Integration Lead, Quality Guild. Appendices: the three ST2 plug-in design documents. SWEBOK v4 Ch.3 (Software Design); ISO/IEC 25010:2023 Sec. 4.2.6.*

@@ -1,21 +1,15 @@
 # ST2 Plug-in Design Document: AstTool (WCS Transform)
 
-**Sub-team:** Apaties IV (Team Beta, Sub-team 2 — Data I/O and FITS/WCS Plug-ins)
-**Authors:** Matthew Fitzgerald, Adam Ryan, Dillon Lynch, Micheal McMagh
-**Version:** 1.1 | **Date:** 31 May 2026 | **Status:** Final
-**SWEBOK Reference:** SWEBOK v4, Chapter 3 -- Software Design
-**Quality Model:** ISO/IEC 25010:2023 -- Maintainability
-**Role:** Detailed appendix to the [ST2 Design Document](ST2_Design_Document.md) (Sec. 3.2); requirements baseline in the [ST2 Requirements Document](ST2_Requirements_Document.md). Status codes, error model, ownership and threading classifications are the ABI Contract's (ST1).
-
----
-
 ## 1. Overview
-This document specifies the design for refactoring the legacy `AstTool` native code (in the monolithic `idavie_native` DLL) into a micro-kernel plug-in conforming to the iDaVIE Plug-in ABI Contract (ST1). The plug-in registers `WCS_TRANSFORM` (ID `0x57435320`) and wraps Starlink AST for FITS header parsing, bidirectional pixel/world transforms, spectral frame support, coordinate formatting, distance computation, and attribute queries. It replaces `ast_tool.cpp` (477 lines), `ast_tool.h`, and `AstTool.cs`. **ADR-006:** MUST NOT depend on CFITSIO, Unity, or compute statistics; MUST NOT leak AST pointers; MUST be independently loadable.
+This document specifies the design for refactoring the legacy `AstTool` native code (in the monolithic `idavie_native` DLL) into a micro-kernel plug-in conforming to the iDaVIE Plug-in ABI Contract (ST1). The plug-in registers `WCS_TRANSFORM` (ID `0x57435320`) and wraps Starlink AST for FITS header parsing, bidirectional pixel/world transforms, spectral frame support, coordinate formatting, distance computation, and attribute queries. It replaces `ast_tool.cpp` (477 lines), `ast_tool.h`, and `AstTool.cs`. **Design constraints:** MUST NOT depend on CFITSIO, Unity, or compute statistics (kernel layer rule, Sec. 4.2.3); MUST NOT leak AST pointers across the ABI (contract Sec. 9.6 — handles are plug-in-private); MUST be independently loadable.
 
 ## 2. Traceability to Assignment Brief
 **ISO 25010 Maintainability:** Modularity (independent library, single-responsibility modules), Reusability (only `idavie_plugin.h` + AST), Analysability (no global state, CK metrics quantified), Modifiability (AST behind adapter; `struct_size` versioning), Testability (C ABI tests, published WCS reference values). **SWEBOK v4 Ch.3:** Abstraction (opaque handles), Separation of Concerns (six modules), Encapsulation (AST types never cross ABI), Coupling minimisation, Cohesion maximisation, Uniformity (`(plugin,handle,request,out)->idv_status_t`), Completeness (all legacy functions mapped).
 
 ## 3. Requirements
+
+*These per-function requirements elaborate the FR groups in the Requirements Document Sec. 4; that document remains the single source of requirements.*
+
 ### 3.1 Functional Requirements
 | ID | Requirement | Source |
 |---|---|---|
@@ -50,7 +44,7 @@ This document specifies the design for refactoring the legacy `AstTool` native c
 ## 4. Current Codebase Analysis
 **God-class:** `ast_tool.cpp` (477 lines) combines all concerns -- creation, transforms, spectral, formatting, attributes, distance, memory -- coupled to AST types, `std::regex`, and Unity marshalling. CK metrics: WMC ~32, CBO 8, LCOM 0.74.
 
-**Top 3 problems:** (1) **Exceptions at ABI boundary** -- `new[]` (`std::bad_alloc`) and `std::regex` (`std::regex_error`) propagate across DLL boundary into Unity CLR (UB). (2) **Raw AST pointer leakage** -- `AstFrameSet*`/`AstFrame*` cross ABI as `IntPtr`, violating ADR-006. (3) **Single-point transform** -- `Transform3D()` transforms one point per call; O(N) P/Invoke overhead in VR. Additional: `astBegin` without `astEnd`, `delete[]` on AST-allocated memory, use-after-free in `SpectralTransform()`, `Clear()` calls `astSet` instead of `astClear`.
+**Top 3 problems:** (1) **Exceptions at ABI boundary** -- `new[]` (`std::bad_alloc`) and `std::regex` (`std::regex_error`) propagate across DLL boundary into Unity CLR (UB). (2) **Raw AST pointer leakage** -- `AstFrameSet*`/`AstFrame*` cross ABI as `IntPtr`, violating the plug-in-private handle rule (contract Sec. 9.6). (3) **Single-point transform** -- `Transform3D()` transforms one point per call; O(N) P/Invoke overhead in VR. Additional: `astBegin` without `astEnd`, `delete[]` on AST-allocated memory, use-after-free in `SpectralTransform()`, `Clear()` calls `astSet` instead of `astClear`.
 
 ## 5. Architecture
 **Capability:** `IDV_CAPABILITY_WCS_TRANSFORM` (`0x57435320`), vtable `idv_wcs_transform_v1_t`, version 1. **Modules:** `entry.c` (manifest/lifecycle), `wcs_vtable.c` (vtable wiring), `wcs_context.c` (frame create/destroy, NCP fix), `wcs_transform.c` (batch transforms), `wcs_spectral.c` (spectral frames), `wcs_format.c` (formatting/attributes/distance), `ast_adapter.c` (AST abstraction layer), `buffer_pool.c` (output buffers).
@@ -246,7 +240,3 @@ All vtable functions are `@worker_safe` (AST uses thread-local status; read-only
 | DEP-08 | FITS header card extraction format: `create_frame_from_header` receives an opaque buffer handle produced by the FitsReader plug-in. The host mediates access through `get_buffer_info`/`release_buffer`; no AST type leaks across the ABI. | FitsReader team + ST1 | Resolved in ABI v2 |
 | DEP-09 | Host-side C# adapter replacing `AstTool.cs` | Host/Unity team | Pending |
 **Deliverables:** Compiled `.dll`/`.so` (Sprint 3), migration guide (Sprint 2, Sec. 6.3), conformance test results (Sprint 3).
-
----
-
-*Document owner: Sub-team 2 (Apaties IV, Team Beta). Review: ST1 Integration Lead.*
