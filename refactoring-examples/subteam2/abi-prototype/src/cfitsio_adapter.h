@@ -38,6 +38,7 @@ public:
     FitsAdapterError header_cards(std::vector<unsigned char>* out_cards) const;
     FitsAdapterError read_region_f32(const idv_region_request_t& request, std::vector<float>* out_voxels) const;
     FitsAdapterError read_region_typed(const idv_region_request_t& request, idv_scalar_type_t type, std::vector<unsigned char>* out_bytes) const;
+    FitsAdapterError write_mask_subcube(const idv_region_request_t& region, const int16_t* mask_data, int64_t mask_voxel_count);
 
 private:
     fitsfile* file_ = nullptr;

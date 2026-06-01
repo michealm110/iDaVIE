@@ -17,9 +17,9 @@
  *                       never throws for unknown CFITSIO codes (fixes VIO-5).
  *
  * SOLID:
- *   SRP  — one responsibility: orchestrate mask save/update via CFITSIO.
- *   OCP  — new file formats extend FitsNativeBridge, not this class.
- *   DIP  — constructor-injected ILogger, IClock, IFitsErrorLookup.
+ *   SRP  — one responsibility: orchestrate mask save/update through FITS_IO.
+ *   OCP  — new FITS ABI implementations extend IFitsIoCapability, not this class.
+ *   DIP  — constructor-injected IFitsIoCapability, ILogger, IClock, IFitsErrorLookup.
  *
  * CK metrics: WMC=6, DIT=1 (IFitsMaskWriter), NOC=0, CBO=5, RFC=16, LCOM=0.08
  */
@@ -34,9 +34,11 @@ namespace DataIO.Fits
         private readonly ILogger          _logger;
         private readonly IClock           _clock;
         private readonly IFitsErrorLookup _errorLookup;
+        private readonly IFitsIoCapability _fits;
 
-        public FitsMaskWriter(ILogger logger, IClock clock, IFitsErrorLookup errorLookup)
+        public FitsMaskWriter(IFitsIoCapability fits, ILogger logger, IClock clock, IFitsErrorLookup errorLookup)
         {
+            _fits       = fits       ?? throw new ArgumentNullException(nameof(fits));
             _logger      = logger      ?? throw new ArgumentNullException(nameof(logger));
             _clock       = clock       ?? throw new ArgumentNullException(nameof(clock));
             _errorLookup = errorLookup ?? throw new ArgumentNullException(nameof(errorLookup));
@@ -91,7 +93,7 @@ namespace DataIO.Fits
             int status = 0;
             var timestamp = _clock.UtcNow.ToString("MM/dd/yyyy HH:mm:ss");
 
-            FitsNativeBridge.FitsWriteNewCopySubImageInt16(
+            _fits.WriteNewCopySubImageInt16(
                 fileName, fitsPtr,
                 range.FirstPixPtr, range.LastPixPtr,
                 maskData, timestamp, out status);
@@ -113,59 +115,59 @@ namespace DataIO.Fits
             // keyValue lives only in this scope — freed at end or on early return
             using var keyValueHandle = new NativeInt32Handle();
 
-            if (FitsNativeBridge.FitsCreateFile(out maskPtr, fileName, out status) != 0)
+            if (_fits.CreateFile(out maskPtr, fileName, out status) != 0)
             {
                 _logger.Error($"Fits create file error {_errorLookup.Describe(status)}");
                 return status;
             }
-            if (FitsNativeBridge.FitsCopyHeader(fitsPtr, maskPtr, out status) != 0)
+            if (_fits.CopyHeader(fitsPtr, maskPtr, out status) != 0)
             {
                 _logger.Error($"Fits copy header error {_errorLookup.Describe(status)}");
                 return status;
             }
 
             keyValueHandle.WriteInt32(16);
-            if (FitsNativeBridge.FitsUpdateKey(maskPtr, 21, "BITPIX", keyValueHandle.Ptr, null, out status) != 0)
+            if (_fits.UpdateKey(maskPtr, 21, "BITPIX", keyValueHandle.Ptr, null, out status) != 0)
             {
                 _logger.Error($"Fits update BITPIX error {_errorLookup.Describe(status)}");
                 return status;
             }
 
             keyValueHandle.WriteInt32(3);
-            if (FitsNativeBridge.FitsUpdateKey(maskPtr, 21, "NAXIS", keyValueHandle.Ptr, null, out status) != 0)
+            if (_fits.UpdateKey(maskPtr, 21, "NAXIS", keyValueHandle.Ptr, null, out status) != 0)
             {
                 _logger.Error($"Fits update NAXIS error {_errorLookup.Describe(status)}");
                 return status;
             }
 
-            if (FitsNativeBridge.FitsDeleteKey(maskPtr, "BUNIT", out status) != 0)
+            if (_fits.DeleteKey(maskPtr, "BUNIT", out status) != 0)
             {
                 _logger.Warning("BUNIT key not found — skipping delete.");
                 status = 0;
             }
 
-            if (FitsNativeBridge.FitsWriteSubImageInt16(
+            if (_fits.WriteSubImageInt16(
                     maskPtr, range.FirstPixPtr, range.LastPixPtr, maskData, out status) != 0)
             {
                 _logger.Error($"Fits write subset error {_errorLookup.Describe(status)}");
-                FitsNativeBridge.FitsCloseFile(maskPtr, out status);
+                _fits.CloseFile(maskPtr, out status);
                 return status;
             }
 
             var ts = _clock.UtcNow.ToString("MM/dd/yyyy HH:mm:ss");
-            if (FitsNativeBridge.FitsWriteHistory(maskPtr, $"Edited by iDaVIE at {ts}", out status) != 0)
+            if (_fits.WriteHistory(maskPtr, $"Edited by iDaVIE at {ts}", out status) != 0)
             {
                 _logger.Error("Error writing history.");
                 return status;
             }
 
-            if (FitsNativeBridge.FitsFlushFile(maskPtr, out status) != 0)
+            if (_fits.FlushFile(maskPtr, out status) != 0)
             {
                 _logger.Error($"Fits flush file error {_errorLookup.Describe(status)}");
                 return status;
             }
 
-            if (FitsNativeBridge.FitsCloseFile(maskPtr, out status) != 0)
+            if (_fits.CloseFile(maskPtr, out status) != 0)
             {
                 _logger.Error($"Fits close file error {_errorLookup.Describe(status)}");
                 return status;
@@ -182,29 +184,29 @@ namespace DataIO.Fits
             using var keyValueHandle = new NativeInt32Handle();
             keyValueHandle.WriteInt32(3);
 
-            if (FitsNativeBridge.FitsUpdateKey(fitsPtr, 21, "NAXIS", keyValueHandle.Ptr, null, out status) != 0)
+            if (_fits.UpdateKey(fitsPtr, 21, "NAXIS", keyValueHandle.Ptr, null, out status) != 0)
             {
                 _logger.Error($"Fits update key error {_errorLookup.Describe(status)}");
                 return status;
             }
 
             _logger.Log("Keys updated, writing data.");
-            if (FitsNativeBridge.FitsWriteSubImageInt16(
+            if (_fits.WriteSubImageInt16(
                     fitsPtr, range.FirstPixPtr, range.LastPixPtr, maskData, out status) != 0)
             {
                 _logger.Error($"Fits write image error {_errorLookup.Describe(status)}");
-                FitsNativeBridge.FitsCloseFile(fitsPtr, out status);
+                _fits.CloseFile(fitsPtr, out status);
                 return status;
             }
 
             var ts = _clock.UtcNow.ToString("MM/dd/yyyy HH:mm:ss");
-            if (FitsNativeBridge.FitsWriteHistory(fitsPtr, $"Edited by iDaVIE at {ts}", out status) != 0)
+            if (_fits.WriteHistory(fitsPtr, $"Edited by iDaVIE at {ts}", out status) != 0)
             {
                 _logger.Error("Error writing history.");
                 return status;
             }
 
-            if (FitsNativeBridge.FitsFlushFile(fitsPtr, out status) != 0)
+            if (_fits.FlushFile(fitsPtr, out status) != 0)
             {
                 _logger.Error($"Fits flush file error {_errorLookup.Describe(status)}");
                 return status;

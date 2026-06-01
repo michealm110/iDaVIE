@@ -198,9 +198,22 @@ idv_status_t IDV_CALL read_table_column(idv_plugin_handle_t, idv_fits_file_handl
     return IDV_STATUS_UNSUPPORTED;
 }
 
-idv_status_t IDV_CALL write_mask_subcube(idv_plugin_handle_t, idv_fits_file_handle_t, const idv_region_request_t*, const int16_t*, int64_t)
+idv_status_t IDV_CALL write_mask_subcube(
+    idv_plugin_handle_t,
+    idv_fits_file_handle_t file_handle,
+    const idv_region_request_t* region,
+    const int16_t* mask_data,
+    int64_t mask_voxel_count)
 {
-    return IDV_STATUS_UNSUPPORTED;
+    if (!file_handle || !region || !mask_data || mask_voxel_count < 0) {
+        return IDV_STATUS_INVALID_ARGUMENT;
+    }
+
+    auto result = static_cast<File*>(file_handle)->write_mask_subcube(*region, mask_data, mask_voxel_count);
+    if (result.status != IDV_STATUS_OK) {
+        return remember(result);
+    }
+    return IDV_STATUS_OK;
 }
 
 idv_status_t IDV_CALL free_image_f32(idv_plugin_handle_t, float* voxels)

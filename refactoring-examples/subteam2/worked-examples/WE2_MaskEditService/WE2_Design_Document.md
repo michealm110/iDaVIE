@@ -40,7 +40,7 @@ Four concrete defects are visible in `SaveMask` (line 1290, ~90 LOC):
 ### 2.1 SaveMask (primary example)
 
 ```csharp
-// VolumeDataSetRenderer.cs lines 1290–1378 (BEFORE — see code/before/)
+// VolumeDataSetRenderer.cs lines 1290–1378 (BEFORE — see code/before-csharp/)
 public void SaveMask()
 {
     if (_maskDataSet == null)
@@ -79,7 +79,7 @@ public void SaveMask()
 - `[VIO-3A/B/C]` — Three hardcoded save policies; OCP failure (extending = editing)
 - `[VIO-4]` — Direct static call to `FitsReader`; DIP failure; untestable
 
-See `code/before/VolumeDataSetRenderer_SaveMask_annotated.cs` for the full annotated extract.
+See `code/before-csharp/VolumeDataSetRenderer_SaveMask_annotated.cs` for the full annotated extract.
 
 ### 2.2 InitialiseMask (secondary)
 
@@ -170,12 +170,12 @@ IMaskStateCapture       (interface: consumed by ST7 for workspace snapshots)
 
 ## 5. After Code (Refactored)
 
-Full source files are in `code/after/`. Key excerpts follow.
+Full source files are in `code/after-csharp/`. Key excerpts follow.
 
 ### 5.1 MaskEditService.SaveMask — clean, Unity-free
 
 ```csharp
-// code/after/MaskEditService.cs  (key excerpt)
+// code/after-csharp/MaskEditService.cs  (key excerpt)
 public int SaveMask(bool overwrite)
 {
     if (_maskBuffer == IntPtr.Zero) return -1;
@@ -329,15 +329,15 @@ Branch/line coverage target for `MaskEditService`: ≥ 70%.
 ## 10. Files in This Worked Example
 
 ```
-WE2/
+WE2_MaskEditService/
 ├── WE2_Design_Document.md           ← this file
 ├── diagrams/
 │   ├── before_VolumeDataSetRenderer_mask.puml
 │   └── after_MaskEditService.puml
 ├── code/
-│   ├── before/
+│   ├── before-csharp/
 │   │   └── VolumeDataSetRenderer_SaveMask_annotated.cs
-│   └── after/
+│   └── after-csharp/
 │       ├── IMaskMutationService.cs
 │       └── MaskEditService.cs
 └── metrics/

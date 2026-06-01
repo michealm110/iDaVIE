@@ -16,7 +16,7 @@
  *   Protected Variations — callers pass int[] and receive stable IntPtr
  *                          properties; the Marshal details are hidden.
  *
- * CK metrics: WMC=4, DIT=0, NOC=0, CBO=3, RFC=7, LCOM=0.0
+ * CK metrics: WMC=7, DIT=0, NOC=0, CBO=3, RFC=9, LCOM=0.0
  */
 
 using System;
@@ -52,13 +52,28 @@ namespace DataIO.Fits
             if (firstPix == null) throw new ArgumentNullException(nameof(firstPix));
             if (lastPix  == null) throw new ArgumentNullException(nameof(lastPix));
 
-            // Allocate — if the second alloc throws, the first is freed by the
-            // finalizer because the object is already partially constructed.
-            FirstPixPtr = Marshal.AllocHGlobal(sizeof(int) * firstPix.Length);
-            LastPixPtr  = Marshal.AllocHGlobal(sizeof(int) * lastPix.Length);
+            IntPtr first = IntPtr.Zero;
+            IntPtr last = IntPtr.Zero;
 
-            Marshal.Copy(firstPix, 0, FirstPixPtr, firstPix.Length);
-            Marshal.Copy(lastPix,  0, LastPixPtr,  lastPix.Length);
+            try
+            {
+                first = Marshal.AllocHGlobal(sizeof(int) * firstPix.Length);
+                last = Marshal.AllocHGlobal(sizeof(int) * lastPix.Length);
+
+                Marshal.Copy(firstPix, 0, first, firstPix.Length);
+                Marshal.Copy(lastPix, 0, last, lastPix.Length);
+
+                FirstPixPtr = first;
+                LastPixPtr = last;
+            }
+            catch
+            {
+                if (first != IntPtr.Zero)
+                    Marshal.FreeHGlobal(first);
+                if (last != IntPtr.Zero)
+                    Marshal.FreeHGlobal(last);
+                throw;
+            }
         }
 
         /// <summary>

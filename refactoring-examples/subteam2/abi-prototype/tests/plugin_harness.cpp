@@ -178,6 +178,18 @@ int main(int argc, char** argv)
         region.end[i] = dataset_info.axis_lengths[i] - 1;
     }
 
+    if (std::strcmp(fits_plugin.manifest->plugin_id, "idavie.fits.cfitsio") == 0) {
+        int16_t mask_value = 1;
+        require_status(
+            fits->write_mask_subcube(fits_plugin.handle, file, &region, nullptr, 64),
+            IDV_STATUS_INVALID_ARGUMENT,
+            "reject FITS mask write with null data");
+        require_status(
+            fits->write_mask_subcube(fits_plugin.handle, file, &region, &mask_value, 1),
+            IDV_STATUS_INVALID_ARGUMENT,
+            "reject FITS mask write with mismatched voxel count");
+    }
+
     idv_buffer_handle_t region_buffer = nullptr;
     require_status(fits->read_region_typed(fits_plugin.handle, file, &region, &region_buffer), IDV_STATUS_OK, "read full FITS region");
     idv_buffer_info_t region_info = {};

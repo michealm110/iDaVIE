@@ -211,7 +211,6 @@ FitsAdapterError CfitsioFile::read_region_typed(const idv_region_request_t& requ
         return {IDV_STATUS_INVALID_ARGUMENT, 0, "FITS region is outside image bounds"};
     }
 
-    const int64_t count = region_element_count(request);
     switch (type) {
     case IDV_SCALAR_FLOAT32: {
         std::vector<float> temp;
@@ -297,6 +296,46 @@ FitsAdapterError CfitsioFile::read_region_typed(const idv_region_request_t& requ
     default:
         return {IDV_STATUS_UNSUPPORTED, 0, "Unsupported FITS output scalar type"};
     }
+}
+
+FitsAdapterError CfitsioFile::write_mask_subcube(
+    const idv_region_request_t& region,
+    const int16_t* mask_data,
+    int64_t mask_voxel_count)
+{
+    if (!file_ || !mask_data || mask_voxel_count < 0) {
+        return {IDV_STATUS_INVALID_ARGUMENT, 0, "Invalid FITS mask write request"};
+    }
+
+    FitsImageInfo info;
+    auto info_result = image_info(&info);
+    if (info_result.status != IDV_STATUS_OK) {
+        return info_result;
+    }
+    if (!validate_region(region, info)) {
+        return {IDV_STATUS_INVALID_ARGUMENT, 0, "FITS mask region is outside image bounds"};
+    }
+
+    const int64_t expected = region_element_count(region);
+    if (mask_voxel_count != expected) {
+        return {IDV_STATUS_INVALID_ARGUMENT, 0, "FITS mask voxel count does not match region"};
+    }
+
+    long first[IDV_MAX_AXES] = {1};
+    long last[IDV_MAX_AXES] = {1};
+    for (uint32_t axis = 0; axis < region.axis_count; ++axis) {
+        first[axis] = static_cast<long>(region.start[axis] + 1);
+        last[axis] = static_cast<long>(region.end[axis] + 1);
+    }
+
+    int status = 0;
+    if (fits_write_subset(file_, TSHORT, first, last, const_cast<int16_t*>(mask_data), &status) != 0) {
+        return fail(status, "CFITSIO could not write int16 FITS mask subcube");
+    }
+    if (fits_flush_file(file_, &status) != 0) {
+        return fail(status, "CFITSIO could not flush FITS mask subcube");
+    }
+    return ok();
 }
 
 idv_status_t map_cfitsio_status(int cfitsio_status)

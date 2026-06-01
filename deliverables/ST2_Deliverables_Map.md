@@ -26,7 +26,7 @@ This is the index for Sub-team 2's deliverable set. It exists to keep **hard bou
 | Plug-in design — AstTool/WCS *(appendix)* | [ST2_AstTool_WCS_Plugin_Design.md](ST2_AstTool_WCS_Plugin_Design.md) | Sec. 6.2 | — | Final |
 | Plug-in design — DataAnalysis *(appendix)* | [ST2_DataAnalysis_Plugin_Design.md](ST2_DataAnalysis_Plugin_Design.md) | Sec. 6.2 | — | Final |
 | Worked refactoring examples (code + CK deltas) | [../refactoring-examples/subteam2/](../refactoring-examples/subteam2/README.md) | Sec. 9.2(3), Sec. 10.3 | ×2 | In progress |
-| C ABI binding header sample | [../refactoring-examples/subteam2/include/idv_plugin_abi.h](../refactoring-examples/subteam2/include/idv_plugin_abi.h) | Sec. 6.2 | — | In progress |
+| C ABI binding header sample | [../refactoring-examples/subteam2/abi-prototype/include/idv_plugin_abi.h](../refactoring-examples/subteam2/abi-prototype/include/idv_plugin_abi.h) | Sec. 6.2 | — | In progress |
 | Test strategy | `ST2_Test_Strategy.md` | Sec. 9.2(4) | 2–4 pp | Pending |
 | Conformance test plan | `ST2_Conformance_Test_Plan.md` | Sec. 6.2 | — | Pending |
 | Kanban snapshot / stand-up notes | (board export / shared file) | Sec. 9.2(5–6) | — | Continuous |

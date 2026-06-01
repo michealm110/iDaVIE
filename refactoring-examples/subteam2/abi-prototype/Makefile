@@ -29,10 +29,10 @@ $(BUILD_DIR)/plugin_harness: tests/plugin_harness.cpp include/idv_plugin_abi.h |
 cfitsio-plugin: $(BUILD_DIR)/libidv_fits_cfitsio_plugin.so
 
 test: all
-	$(BUILD_DIR)/plugin_harness ../../Data/SampleData/test_volume.fits $(BUILD_DIR)/libidv_fits_lite_plugin.so $(BUILD_DIR)/libidv_stats_plugin.so
+	$(BUILD_DIR)/plugin_harness ../../../Data/SampleData/test_volume.fits $(BUILD_DIR)/libidv_fits_lite_plugin.so $(BUILD_DIR)/libidv_stats_plugin.so
 
 test-cfitsio: $(BUILD_DIR)/libidv_fits_cfitsio_plugin.so $(BUILD_DIR)/libidv_stats_plugin.so $(BUILD_DIR)/plugin_harness
-	$(BUILD_DIR)/plugin_harness ../../Data/SampleData/test_volume.fits $(BUILD_DIR)/libidv_fits_cfitsio_plugin.so $(BUILD_DIR)/libidv_stats_plugin.so
+	$(BUILD_DIR)/plugin_harness ../../../Data/SampleData/test_volume.fits $(BUILD_DIR)/libidv_fits_cfitsio_plugin.so $(BUILD_DIR)/libidv_stats_plugin.so
 
 clean:
 	rm -rf $(BUILD_DIR)

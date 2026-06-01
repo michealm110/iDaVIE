@@ -68,32 +68,31 @@
 
 ## After — Projected per-class metrics
 
-### FitsNativeBridge (P/Invoke bridge only)
+### IFitsIoCapability / CAbiFitsIoCapability
 
 | Metric | Value | Limit | Verdict |
 |--------|-------|-------|---------|
-| WMC | 47 | ≤ 40 adapter | **see note** |
+| WMC | 9 interface members; adapter methods CC=1 | ≤ 40 adapter | pass |
 | DIT | 0 | ≤ 4 | pass |
 | NOC | 0 | ≤ 5 | pass |
-| CBO | 1 | ≤ 25 adapter | pass |
-| RFC | 47 | ≤ 50 | pass |
-| LCOM | 1.00 | ≤ 0.5 | **see note** |
+| CBO | 1-2 | ≤ 25 adapter | pass |
+| RFC | 9 adapter calls | ≤ 50 | pass |
+| LCOM | n/a for interface; adapter-only for implementation | n/a | documented |
 
-> **Trade-off note (ADR-04):** WMC=47 exceeds the ≤ 40 adapter limit and LCOM=1.0
-> is maximum.  This is an accepted trade-off for a static P/Invoke bridge class.
-> Every method has CC=1 (single extern call, no branches).  Splitting the class
-> would create artificial module boundaries in the CFITSIO API.  The violation is
-> documented in ADR-04 and approved by the Architecture Guild.
+> **Boundary note:** the defended kernel-side service depends on `IFitsIoCapability`,
+> not directly on the static native bridge. `CAbiFitsIoCapability` is deliberately
+> thin adapter code that can be generated from, or backed by, the Team 1 ABI vtable.
+> Unit tests replace it with a fake.
 
 ### FitsPixelRange
 
 | Metric | Value | Limit | Verdict |
 |--------|-------|-------|---------|
-| WMC | **4** | ≤ 20 | pass |
+| WMC | **7** | ≤ 20 | pass |
 | DIT | 0 | ≤ 4 | pass |
 | NOC | 0 | ≤ 5 | pass |
 | CBO | **3** (Marshal, IDisposable, GC) | ≤ 14 | pass |
-| RFC | **7** | ≤ 50 | pass |
+| RFC | **9** | ≤ 50 | pass |
 | LCOM | **0.00** | ≤ 0.5 | pass |
 
 ### FitsMaskWriter
@@ -103,7 +102,7 @@
 | WMC | **6** | ≤ 20 | pass |
 | DIT | **1** (implements IFitsMaskWriter) | ≤ 4 | pass |
 | NOC | 0 | ≤ 5 | pass |
-| CBO | **5** (ILogger, IClock, IFitsErrorLookup, FitsNativeBridge, FitsPixelRange) | ≤ 14 | pass |
+| CBO | **5** (IFitsIoCapability, ILogger, IClock, IFitsErrorLookup, FitsPixelRange) | ≤ 14 | pass |
 | RFC | **16** | ≤ 50 | pass |
 | LCOM | **0.08** | ≤ 0.5 | pass |
 
@@ -128,16 +127,14 @@ All pass all thresholds.
 | Class | WMC | CBO | RFC | LCOM | Unity dep | Memory safe |
 |-------|-----|-----|-----|------|-----------|-------------|
 | FitsReader (removed) | 105 | 8 | 74 | 1.00 | YES | NO |
-| FitsNativeBridge (new) | 47† | 1 | 47 | 1.00† | no | n/a |
-| FitsPixelRange (new) | 4 | 3 | 7 | 0.00 | no | YES |
+| IFitsIoCapability + CAbiFitsIoCapability (new) | adapter-only | 1-2 | 9 | n/a | no | n/a |
+| FitsPixelRange (new) | 7 | 3 | 9 | 0.00 | no | YES |
 | FitsMaskWriter (new) | 6 | 5 | 16 | 0.08 | no | YES |
 | NativeInt32Handle (new) | 3 | 2 | 5 | 0.00 | no | YES |
-| Interfaces ×4 (new) | ≤2 ea | 0 | ≤2 ea | n/a | no | n/a |
+| Interfaces ×5 (new) | ≤9 ea | 0 | interface-only | n/a | no | n/a |
 
-† Documented trade-off ADR-04.
-
-**Net change (excluding FitsNativeBridge trade-off):**  
-WMC: 105 → 13 (−92 in domain/logic classes)  
+**Net change (excluding adapter-only code):**
+WMC: 105 → 16 (−89 in domain/logic classes)
 RFC: 74 → ≤ 28 across logic classes  
 LCOM: 1.00 → ≤ 0.08 in every logic class  
 Unity dependencies: **eliminated from all logic classes**  
@@ -160,7 +157,7 @@ Memory leaks: **0** (all unmanaged allocations in IDisposable wrappers)
 
 | Class | Target | Strategy |
 |-------|--------|----------|
-| FitsMaskWriter | ≥ 70 % branch + line | NUnit pure-C# tests; MockFitsMaskWriter for callers |
+| FitsMaskWriter | ≥ 70 % branch + line | NUnit pure-C# tests; fake IFitsIoCapability injected |
 | FitsPixelRange | ≥ 70 % | Test Dispose() path, double-dispose safety, finalizer warning |
-| FitsNativeBridge | tracked, not in strict target | Play-mode integration test only |
+| CAbiFitsIoCapability / FitsNativeBridge | tracked, not in strict target | ABI/integration harness only |
 | IFitsErrorLookup / FitsErrorLookup | ≥ 70 % | Unit test known + unknown status codes |

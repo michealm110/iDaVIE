@@ -62,7 +62,7 @@ These tests verify:
 - buffer metadata via `get_buffer_info`
 - shutdown cleanliness and repeat load/unload
 
-The existing native harness in `refactoring-examples/subteam2/tests/plugin_harness.cpp` is the starting point for this layer.
+The existing native harness in `refactoring-examples/subteam2/abi-prototype/tests/plugin_harness.cpp` is the starting point for this layer.
 
 ### 3.3 Integration Tests
 

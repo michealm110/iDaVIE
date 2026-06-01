@@ -1035,11 +1035,11 @@ The assignment calls for an Adapter around legacy CFITSIO/AstLib bindings. For F
 
 This is still a CFITSIO-backed FITS implementation. The maintainability improvement is that CFITSIO becomes a private implementation detail of the FITS plug-in rather than a dependency implied by Unity-facing static methods.
 
-The executable prototype now includes a first-pass version of this boundary under `refactoring-examples/subteam2`:
+The executable prototype now includes a first-pass version of this boundary under `refactoring-examples/subteam2/abi-prototype`:
 
-- `src/fits_cfitsio_plugin.cpp` owns the Team 1 v2 `idv_plugin_entry` manifest and `IDV_CAPABILITY_FITS_IO` vtable.
-- `src/cfitsio_adapter.h` and `src/cfitsio_adapter.cpp` hide `fitsfile*`, CFITSIO status codes, one-based CFITSIO coordinates, and `fits_hdr2str` memory rules behind a small C++ adapter.
-- The default test still uses `fits_lite_plugin.cpp` because this environment does not have CFITSIO installed. When CFITSIO is available, `make -C refactoring-examples/subteam2 test-cfitsio` runs the same ABI harness against the CFITSIO-backed plug-in.
+- `abi-prototype/src/fits_cfitsio_plugin.cpp` owns the Team 1 v2 `idv_plugin_entry` manifest and `IDV_CAPABILITY_FITS_IO` vtable.
+- `abi-prototype/src/cfitsio_adapter.h` and `abi-prototype/src/cfitsio_adapter.cpp` hide `fitsfile*`, CFITSIO status codes, one-based CFITSIO coordinates, and `fits_hdr2str` memory rules behind a small C++ adapter.
+- The default test still uses `fits_lite_plugin.cpp` because this environment does not have CFITSIO installed. When CFITSIO is available, `make -C refactoring-examples/subteam2/abi-prototype test-cfitsio` runs the same ABI harness against the CFITSIO-backed plug-in.
 
 ### Target Benefits
 
@@ -1711,7 +1711,7 @@ This diagram is the proposed Single Responsibility split for `FitsReader`. The m
 
 This draft is now broad enough to support the Sub-team 2 design document. The remaining work is refinement rather than new architectural discovery:
 
-- Update the executable prototype in `refactoring-examples/subteam2` to implement Team 1's v2 ABI: `idv_plugin_entry`, `idv_plugin_manifest_t`, capability descriptors, signed `idv_status_t`, and handle-first vtable calls.
+- Update the executable prototype in `refactoring-examples/subteam2/abi-prototype` to implement Team 1's v2 ABI: `idv_plugin_entry`, `idv_plugin_manifest_t`, capability descriptors, signed `idv_status_t`, and handle-first vtable calls.
 - Replace earlier proposed ABI names with Team 1 v2 names throughout the final report, especially `IDV_CAPABILITY_FITS_IO`, `IDV_CAPABILITY_WCS_TRANSFORM`, `IDV_CAPABILITY_STATISTICS`, `IDV_CAPABILITY_DOWNSAMPLING`, and `IDV_CAPABILITY_SOURCE_FINDING`.
 - Ask Sub-team 1 to clarify the base TIFF/VOTable loading story, because v2 defines `TIFX`/`VOTX` extension IDs but no full TIFF/VOTable I/O vtables.
 - Validate `idv_buffer_info_t`, scalar types, axis ordering, buffer ownership, and downsampling outputs with Sub-team 3.
