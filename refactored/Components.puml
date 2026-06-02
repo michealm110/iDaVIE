@@ -1,0 +1,503 @@
+@startuml refactored_Components
+skinparam dpi 80
+
+' UML Component Diagram — refactored/ skeletons.
+'
+' Scope:
+'   Every component shipped under refactored/ as a black box with its provided
+'   (lollipop) and required (socket / dependency) interfaces. After the Tier-1
+'   push (see info/README.md) all seven sub-teams are skeleton-ported, so all
+'   seven worked packages are now first-class:
+'       Kernel/       (ST1)   Data/        (ST2)   Rendering/   (ST3)
+'       Interaction/  (ST4)   Features/    (ST5)   UI/          (ST6)
+'       Persistence/  (ST7)
+'   External/ no longer hosts ST1/ST2 as black boxes — it is now just the two
+'   reference-declaration files (IVolumeDataSet, ICoordinateTransformer) that
+'   reproduce kernel/data contract shape so the skeletons compile-as-illustrated;
+'   those types belong to iDaVIE.Kernel.Contracts / iDaVIE.Data and are drawn
+'   inside the Kernel and Data packages here.
+'
+' Reading order:
+'   - Lollipop on a component edge       = provided interface (realised here).
+'   - Socket / labelled ..> on a consumer = required interface (injected at a
+'                                            composition root).
+'   - «internal» on an interface label    = scoped to the owning assembly (DD-5);
+'                                            cross-team consumers may not bind it.
+'   - A realisation line crossing a package edge = the interface is DECLARED by
+'                                            one team and REALISED by another
+'                                            (e.g. IVolumeDataSet declared ST1,
+'                                            realised by ST3's VolumeDataSet).
+
+skinparam componentBackgroundColor #FAFAFA
+skinparam componentBorderColor #444
+skinparam interfaceBackgroundColor #FFFFFF
+skinparam interfaceBorderColor #444
+skinparam packageBackgroundColor #FFFFFF
+skinparam linetype polyline
+hide stereotype
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/Kernel/  — ST1 (kernel, shared contracts, composition root)
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/Kernel/  (ST1)" #ECEFF1 {
+
+  component "KernelCompositionRoot\n(global root — sole new() site;\nBootstrap wires ST1→…→ST7)" as KCR
+  component "Config\n«internal sealed»" as CFG
+  component "PluginRegistry\n«internal sealed»" as PREG
+
+  ' Contracts declared by ST1 (Kernel/Contracts/** + External/ reference decls).
+  interface "IConfig"             as I_Cfg
+  interface "IPluginRegistry"     as I_PReg
+  interface "IVolumeRegistry"     as I_VReg
+  interface "IVolumeLoader"       as I_VLoad
+  interface "ILogSink"            as I_Log
+  interface "IDesktopShell"       as I_Shell
+  interface "IVolumeStateCapture" as I_VCap
+  interface "IVolumeDataSet\n(decl ST1 — realised ST3)" as I_Vol
+  interface "IRawVoxelAccess\n(decl ST1 — realised ST2)" as I_Raw
+  interface "IMaskEditState\n(decl ST1 — realised ST2)"  as I_MaskEdit
+  interface "IFitsPlugin\n+ IWcsPlugin\n(decl ST1 — realised ST2)" as I_PluginAbi
+
+  CFG  -up- I_Cfg
+  PREG -up- I_PReg
+  note bottom of KCR
+    Exposes IVolumeRegistry / IVolumeLoader / ILogSink / IDesktopShell as
+    facade properties. Concrete IVolumeRegistry + IVolumeLoader are built in
+    Bootstrap (no skeleton class); ILogSink realised by DebugLogging (Tier-3);
+    IDesktopShell realised by ST6 CanvassDesktop. Boundary value-types
+    (CartesianCoord, VolumeExtents, DataStats, HistogramData, AxisUnits …)
+    live in Kernel/BoundaryValueTypes.cs and are used by every team.
+  end note
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/Data/  — ST2 (FITS / WCS / DataAnalysis plug-in adapters)
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/Data/  (ST2)" #E1F5FE {
+
+  component "FitsReaderPlugin\n«internal sealed»\n(CFITSIO ACL)" as FITS
+  component "WcsTransformPlugin\n«internal sealed»\n(Starlink AST ACL)" as WCS
+  component "DataAnalysisPlugin\n«internal sealed»" as DAN
+  component "MaskEditService\n«internal sealed»" as MEDIT
+  component "NativePluginLoader\n(infrastructure)" as NPL
+
+  interface "ICoordinateTransformer" as I_Coords
+  interface "ISourceStatsProvider"   as I_Stats
+  interface "IDataAnalysisPlugin"    as I_DAP
+  interface "IMaskMutationService"   as I_MaskMut
+  interface "IBrushStrokeHistory"    as I_Brush
+  interface "IMaskStateCapture"      as I_MaskCap
+  interface "IFitsMaskWriter\n+ IFitsCubeReader" as I_FitsIO
+  interface "IFitsBinaryTableSource\n«internal»" as I_FitsTbl
+
+  FITS  -up- I_PluginAbi
+  FITS  -up- I_Raw
+  FITS  -up- I_FitsTbl
+  FITS  .up.> I_FitsIO : <<FITS write/read\n— realiser TBD>>
+  WCS   -up- I_PluginAbi
+  WCS   -up- I_Coords
+  DAN   -up- I_Stats
+  DAN   -up- I_DAP
+  MEDIT -up- I_MaskMut
+  MEDIT -up- I_MaskEdit
+  MEDIT -up- I_Brush
+  MEDIT -up- I_MaskCap
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/Rendering/  — ST3
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/Rendering/  (ST3)" #E3F2FD {
+
+  ' ── Unity ACL — thin MonoBehaviour composing the four §6.3 splits ────────
+  component "VolumeDataSetRenderer\n«MonoBehaviour»\n(~120 LOC, composes splits)" as VDR
+
+  ' ── §6.3 mandated splits ─────────────────────────────────────────────────
+  component "VolumeMaterialBinder" as VMB
+  component "VolumeTextureManager\n(owns Material + Texture3D;\nexposes IMaskGpuBuffers)" as VTM
+  component "VolumeCameraDriver" as VCD
+  component "FoveatedSamplingPolicy" as FSP
+  component "MaskModeRegistry\n+ {Disabled/Enabled/\n  Inverted/Isolated}MaskMode" as MMR
+  interface "IMaskMode «internal»"      as I_MaskMode
+  interface "IMaskGpuBuffers «internal»" as I_MaskBuf
+  MMR -up- I_MaskMode
+  VTM -up- I_MaskBuf
+
+  ' ── Unnamed-by-§6.3 services (Unity-free) ────────────────────────────────
+  component "VolumeCoordinateService" as VCS
+  component "RegionSelection" as REG
+  component "MaskEditingService" as MES
+  component "VolumePersistenceService" as VPS
+  interface "IRegionSelection «internal»" as I_Reg
+  REG -up- I_Reg
+
+  ' ── Kernel contract realised here (ST3 owns the domain aggregate) ────────
+  component "VolumeDataSet\n«internal sealed»\n(realises ST1 IVolumeDataSet)" as VDS
+  VDS .up.> I_Vol
+
+  ' ── Other ST3 concretes ──────────────────────────────────────────────────
+  component "MomentMapRenderer\n«MonoBehaviour»" as MMRND
+  component "CatalogDataSetRenderer\n«MonoBehaviour»" as CDR
+  component "HistogramService\n«internal sealed»" as HSV
+
+  ' ── ST3 cross-team contracts (Rendering/Contracts) ───────────────────────
+  interface "IRenderSettings\n+ IRenderSettingsMutator" as I_RSet
+  interface "IRenderStateCapture"     as I_RCap
+  interface "IMomentMapRenderer"      as I_MMR
+  interface "IHistogramService"       as I_Hist
+  interface "IRestFrequencyCatalogue" as I_RFC
+  component "RenderSettings\n(composition-root POCO)" as RSET
+  RSET -up- I_RSet
+  RSET .up.> I_RCap
+  RSET .up.> I_RFC : <<reads Config>>
+  MMRND -up- I_MMR
+  HSV   -up- I_Hist
+
+  ' ── §6.3 composition ─────────────────────────────────────────────────────
+  VDR ..> VMB
+  VDR ..> VTM
+  VDR ..> VCD
+  VDR ..> FSP
+  VDR ..> MMR
+  VCD ..> I_Reg
+  MES ..> I_Reg
+  REG ..> VCS : <<coord maths>>
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/Interaction/  — ST4
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/Interaction/  (ST4)" #FFF3E0 {
+
+  component "VolumeInputController\n«MonoBehaviour»\n(thin dispatcher)" as VIC
+  component "VolumeCommandController\n«MonoBehaviour»" as VCC
+  component "QuickMenuController\n+ PaintMenuController\n«MonoBehaviour»" as QMP
+  component "ShapeMenuController\n«MonoBehaviour»" as SMC
+  component "InteractionStateManager\n«MonoBehaviour»" as ISM
+
+  ' ── Pure-C# FSMs (no UnityEngine) ────────────────────────────────────────
+  component "LocomotionFSM\n+ {Idle/Moving/\n  ScalingRotating}State" as LFSM
+  component "InteractionFSM\n+ Drag/Shape gesture state" as IFSM
+  component "ShapeGestureFSM" as SGF
+
+  ' ── ACL adapters realising platform-neutral streams ──────────────────────
+  component "ControllerInputAdapter\n«MonoBehaviour» (ACL)" as CIA
+  component "VoiceCommandService\n«internal sealed»\n+ VoiceCommandRegistry" as VCSV
+  component "KeypadInputAdapter\n«MonoBehaviour»" as KIA
+
+  interface "IControllerEventStream"    as I_Ctrl
+  interface "IVoiceCommandStream"       as I_Voice
+  interface "IInteractionStateProvider" as I_ISP
+  interface "IInteractionStateCapture"  as I_ISCap
+  CIA  -up- I_Ctrl
+  VCSV -up- I_Voice
+  ISM  -up- I_ISP
+  ISM  -up- I_ISCap
+
+  VIC ..> LFSM
+  VIC ..> IFSM
+  VIC ..> ISM
+  IFSM ..> VCC : <<commits via>>
+  SMC ..> SGF
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/Features/  — ST5  (Domain / Application / Infrastructure / ACL)
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/Features/  (ST5)" #E8F5E9 {
+
+  package "Domain" #FFFFFF {
+    component "Feature / FeatureSet /\nFeatureStatistics" as FAGG
+    component "CartesianCoordOps\n«utility»" as CCO
+    interface "IFeature"           as I_Feat
+    interface "IFeatureSet"        as I_FSet
+    interface "IFeatureStatistics" as I_FStats
+    interface "IFeatureDirtyListener «internal»" as I_Dirty
+    FAGG -up- I_Feat
+    FAGG -up- I_FSet
+    FAGG -up- I_FStats
+    FAGG ).. I_Dirty : notifies
+    FAGG ..> CCO
+  }
+
+  package "Application" #FFFFFF {
+    component "FeatureSetService\n(IFeatureSetQuery +\nIFeatureSetCatalog +\nIFeatureStateCapture)" as FSS
+    component "FeatureFactory" as FAC
+    component "FeatureImportService\n(+ IImportRestorer)" as FIS
+    component "SelectionService" as SEL
+    component "SpectralProfileService" as SPS
+    component "MomentMapServiceAdapter" as MMSA
+
+    interface "IFeatureSetQuery"          as I_FSQ
+    interface "IFeatureSelectionService"  as I_FSel
+    interface "IFeatureStateCapture"      as I_FSCap
+    interface "IFeatureImportService"     as I_FIS
+    interface "ISpectralProfileService"   as I_SPS
+    interface "IMomentMapService"         as I_MMS
+    interface "IActiveFeatureSetTypeProvider" as I_Active
+    interface "IFeatureFactory «internal»"    as I_Fac
+    interface "IFeatureSetCatalog «internal»" as I_FSC
+    interface "IImportRestorer «internal»"    as I_Restore
+    interface "IVisualiserBinder «internal»"  as I_Bind
+    interface "ISelectionVisualiser «internal»" as I_SelVis
+
+    FSS -up- I_FSQ
+    FSS -up- I_FSCap
+    FSS -up- I_FSC
+    FAC -up- I_Fac
+    FIS -up- I_FIS
+    FIS -up- I_Restore
+    SEL -up- I_FSel
+    SPS -up- I_SPS
+    MMSA -up- I_MMS
+  }
+
+  package "Infrastructure" #FFFFFF {
+    component "VoTableReader\n+ FitsTableReader" as CRead_Impl
+    component "VoTableSaver" as VOS
+    interface "IFeatureCatalogueReader" as I_CRead
+    interface "IFeatureCatalogueWriter" as I_CWrite
+    CRead_Impl -up- I_CRead
+    VOS -up- I_CWrite
+  }
+
+  package "Unity ACL" #FFFFFF {
+    component "FeatureVisualiser\n«MonoBehaviour»\n(owns ComputeBuffer;\nrealises IFeatureDirtyListener)" as FV
+    component "SelectionAnchorRenderer\n«MonoBehaviour»" as SAR
+    FV  .up.> I_Dirty
+    SAR -up- I_SelVis
+    FV  .up.> I_Bind : <<binder hands per-set listener back>>
+  }
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/UI/  — ST6 (desktop shell + ViewModels) + ST3/ST5 VR menu shells
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/UI/  (ST6 + hosted VR menus)" #F3E5F5 {
+
+  ' ── ST6 desktop shell + pure-C# ViewModels ───────────────────────────────
+  component "CanvassDesktop\n«MonoBehaviour» (thin shell)\nIDesktopShell + IDesktopStateCapture" as CDV
+  component "RenderTabViewModel\n«pure C# VM»"      as RTVM
+  component "SourcesTabViewModel\n«pure C# VM»"     as STVM
+  component "StatsTabViewModel\n«pure C# VM»"       as SVM
+  component "PaintTabViewModel\n«pure C# VM»\n+ DesktopPaintRasteriser" as PVM
+  component "InformationTabViewModel\n«pure C# VM»" as IVM
+  component "MenuBarViewModel\n«pure C# VM»"        as MVM
+  component "DebugTabViewModel\n«pure C# VM»"       as DVM
+  component "DesktopPaintController\n«MonoBehaviour» (thin shell)" as DPC
+
+  interface "IDesktopShell\n(decl ST1)"   as I_ShellHere
+  interface "IDesktopStateCapture" as I_DCap
+  CDV -up- I_DCap
+  CDV .up.> I_ShellHere
+  CDV ..> RTVM
+  CDV ..> STVM
+  CDV ..> SVM
+  CDV ..> PVM
+  CDV ..> IVM
+  CDV ..> MVM
+  CDV ..> DVM
+  DPC ..> PVM
+
+  ' ── VR menu shells hosted here but OWNED by other teams ──────────────────
+  component "FeatureMenuController\n«MonoBehaviour» (ST5)\nrealises IFeatureListNavigation" as FMC
+  component "FeatureMenuCell\n«MonoBehaviour» (ST5)" as FMCELL
+  component "MomentMapMenuController\n«MonoBehaviour» (ST5)" as MMMC
+  component "SpectralProfileHelper\n«MonoBehaviour» (ST5)" as SPH
+  component "HistogramMenuController\n«MonoBehaviour» (ST3)" as HMC
+  interface "IFeatureListNavigation" as I_FLN
+  FMC -up- I_FLN
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' refactored/Persistence/  — ST7 (greenfield; Application / Domain layered)
+' ══════════════════════════════════════════════════════════════════════════
+
+package "refactored/Persistence/  (ST7)" #FBE9E7 {
+
+  component "WorkspaceService\n«internal sealed»\n(SOLE realiser of all four\nST7 contracts — wired by\nPersistenceCompositionRoot)" as WS
+  component "PersistenceCompositionRoot" as PCR
+  component "PersistenceMenuController\n«MonoBehaviour»" as PMC
+
+  package "Application (helper)" #FFFFFF {
+    component "ValidationAndRecoveryService\n(integrity / migration / rollback;\nnot yet wired into WorkspaceService)" as VRS
+  }
+  package "Domain" #FFFFFF {
+    component "StoredState / StateIndex /\nStorageLocation / IntegrityRecord /\nPersistenceLog / PersistenceConfig /\nMigrationRule" as PDOM
+    component "WorkspaceRepository\n+ WorkspaceEnvelope" as WREPO
+  }
+
+  interface "IWorkspaceSaveCommand" as I_WSave
+  interface "IWorkspaceLoadCommand" as I_WLoad
+  interface "IStateIndexQuery"      as I_WIdx
+  interface "IPersistenceEvents"    as I_WEvt
+  WS -up- I_WSave
+  WS -up- I_WLoad
+  WS -up- I_WIdx
+  WS -up- I_WEvt
+
+  PCR ..> WS : composes
+  WS ..> WREPO
+  note bottom of WS
+    WorkspaceService is now the single realiser of the four ST7 contracts:
+    the parallel Application use-cases (SaveUseCase / LoadUseCase /
+    StateManagementService / PersistenceEventDispatcher) that re-realised
+    them have been removed. Contracts are also declared exactly once, in
+    PersistenceContracts.cs.
+  end note
+}
+
+' ══════════════════════════════════════════════════════════════════════════
+' External/ — reference declarations only (reproduced contract shape)
+' ══════════════════════════════════════════════════════════════════════════
+note as N_External
+  refactored/External/ holds two reference-declaration files —
+  IVolumeDataSet.cs (→ iDaVIE.Kernel.Contracts: IVolumeDataSet,
+  IMaskEditState, IRawVoxelAccess) and ICoordinateTransformer.cs
+  (→ iDaVIE.Data: ICoordinateTransformer, IMaskMutationService,
+  IFitsMaskWriter, IFitsCubeReader). They reproduce ST1/ST2 contract
+  shape so the ST3/ST5 skeletons compile-as-illustrated; ownership stays
+  with ST1 / ST2, hence they are drawn inside Kernel / Data above.
+end note
+
+' ══════════════════════════════════════════════════════════════════════════
+' WIRING — cross-team required interfaces (consumers ..> provided interface)
+' ══════════════════════════════════════════════════════════════════════════
+
+' ── Rendering (ST3) consumes ST1/ST2 ─────────────────────────────────────
+VDR ..> I_RSet
+VDR ..> I_Vol
+VDR ..> I_Reg
+VDR ..> I_MaskBuf
+VTM ..> I_Vol
+VTM ..> I_MaskBuf
+VCD ..> I_Vol
+VCS ..> I_Vol
+REG ..> I_Vol
+VPS ..> I_Vol
+VPS ..> I_FitsIO
+MES ..> I_MaskMut
+HSV ..> I_Raw
+
+' ── Interaction (ST4) consumes ST1/ST3/ST5/ST7 ───────────────────────────
+VIC ..> I_Ctrl
+VIC ..> I_Voice
+VIC ..> I_VReg
+VIC ..> I_RSet
+VIC ..> I_FSQ
+VIC ..> I_FSel
+VCC ..> I_MaskMut
+VCC ..> I_RSet
+VCC ..> I_VReg
+VCC ..> I_FSQ
+VCC ..> I_FLN
+VCC ..> I_WSave
+VCC ..> I_WLoad
+QMP ..> I_VReg
+
+' ── Features (ST5) consumes ST1/ST2/ST3 ──────────────────────────────────
+FSS ..> I_Bind
+FSS ..> I_Fac
+FSS ..> I_Stats
+FSS ..> I_Vol
+FAC ..> I_Coords
+FAC ..> I_Stats
+FAC ..> I_Vol
+FIS ..> I_CRead
+FIS ..> I_FSC
+FIS ..> I_Bind
+FIS ..> I_Fac
+FIS ..> I_FSQ
+SEL ..> I_SelVis
+SEL ..> I_FSQ
+SEL ..> I_Active
+SPS ..> I_DAP
+MMSA ..> I_MMR
+VOS ..> I_Coords
+VOS ..> I_Stats
+CRead_Impl ..> I_FitsTbl : <<FitsTableReader>>
+FSS ..> I_Restore : <<replays on Restore>>
+
+' ── UI (ST6 ViewModels + hosted menus) consumes ST3/ST4/ST5/ST1 ──────────
+RTVM ..> I_RSet
+RTVM ..> I_RFC
+STVM ..> I_FSQ
+STVM ..> I_FSel
+STVM ..> I_Active
+SVM  ..> I_Hist
+SVM  ..> I_RSet
+PVM  ..> I_MaskMut
+PVM  ..> I_Raw
+PVM  ..> I_ISP
+IVM  ..> I_Vol
+IVM  ..> I_VLoad
+MVM  ..> I_VLoad
+MVM  ..> I_FIS
+MVM  ..> I_WSave
+DVM  ..> I_Log
+CDV  ..> I_ISP
+FMC  ..> I_FSQ
+FMC  ..> I_FSel
+FMC  ..> I_CWrite
+FMC  ..> I_Active
+FMCELL ..> I_FSQ
+FMCELL ..> I_FSel
+MMMC ..> I_MMS
+SPH  ..> I_SPS
+SPH  ..> I_FSel
+HMC  ..> I_Hist
+HMC  ..> I_RSet
+
+' ── Persistence (ST7) consumes one capture port per team ST1–ST6 (M-16) ──
+WS ..> I_VCap   : ST1
+WS ..> I_MaskCap : ST2
+WS ..> I_RCap   : ST3
+WS ..> I_ISCap  : ST4
+WS ..> I_FSCap  : ST5
+WS ..> I_DCap   : ST6
+WS ..> I_Cfg
+WS ..> I_Log
+PMC ..> I_WSave
+PMC ..> I_WLoad
+
+' ── Kernel composition root drives Bootstrap of every MonoBehaviour ──────
+KCR ..> I_Cfg
+KCR ..> I_PReg
+
+' ══════════════════════════════════════════════════════════════════════════
+' LEGEND
+' ══════════════════════════════════════════════════════════════════════════
+
+legend right
+  |= Symbol      |= Meaning                                                   |
+  | component    | Black-box implementation unit (a class or cohesive cluster)|
+  | lollipop ()  | Provided interface (realised by the attached component)    |
+  | ..>          | Required interface / dependency (injected at a composition root)|
+  | «internal»   | Assembly-scoped interface; cross-team consumers may NOT bind|
+  | «MonoBehaviour» | Unity ACL — touches UnityEngine within its package      |
+  | «pure C# VM» | ViewModel with no UnityEngine import                       |
+  | (decl STn — realised STm) | Interface DECLARED by one team, REALISED by another |
+  ----
+  All seven sub-teams are now skeleton-ported (info/README.md). Cross-team
+  contracts are declared by their owning team and realised wherever the
+  concrete lives — e.g. IVolumeDataSet is ST1-declared, ST3-realised
+  (Rendering/VolumeDataSet); IDesktopShell is ST1-declared, ST6-realised
+  (UI/CanvassDesktop). «internal» interfaces stay inside their owning
+  assembly per DD-5.
+  ST5 VR menu shells (FeatureMenuController/Cell, MomentMapMenuController,
+  SpectralProfileHelper) and the ST3 HistogramMenuController live physically
+  under UI/ but are owned by ST5 / ST3.
+  Realisers absent from the skeleton (built at a composition root): concrete
+  IVolumeRegistry / IVolumeLoader (Kernel Bootstrap), RenderSettings POCO
+  (IRenderSettings/Mutator/IRenderStateCapture/IRestFrequencyCatalogue),
+  IFitsMaskWriter / IFitsCubeReader, IVolumeStateCapture, ILogSink
+  (DebugLogging, Tier-3).
+endlegend
+
+@enduml
